@@ -22,7 +22,8 @@ Copy `wifi.env.example` to `wifi.env` and fill it in; the values are built into
 the firmware. Only `balance` has networking, so flashing another program means
 going back over USB afterwards. The protocol is described in `src/net.rs`.
 
-- The robot stops if the control connection closes or is silent for 2 s.
+- If the connected client armed the robot, it stops when the connection closes
+  or is silent for 2 s. Just watching does not affect a button session.
 - Updates are refused while the motors run.
 - A new image that cannot get online within 60 s is rolled back.
 - The token travels unencrypted: trusted networks only.
@@ -98,6 +99,11 @@ earlier version of `balance-core/tests/simulation.rs`, tilt PD without it fell.
 The current gains keep all tested plant variants up in simulation. The pendulum
 length, motor lag and friction under load are still guesses.
 
+Pushed, it settles where it ends up. `hold on` makes it return instead: the
+balance point is learned from wheel speed, and learning at full rate adds up to
+remembering position. The simulation oscillates longer after a push than the
+robot does, so treat its settling times as rough.
+
 `balance` stops itself beyond 35 degrees of tilt or 1.5 m of travel, and caps
 duty at 0.6 until told otherwise (`limit`). `arm` and `session <seconds>` also
 limit each run to 120 s; `session` without a duration, and the button, do not.
@@ -105,6 +111,12 @@ limit each run to 120 s; `session` without a duration, and the button, do not.
 A software restart or panic does not reset the PWM hardware, which could keep
 driving the motors and used to hang the next boot. `Board::take` resets it
 first. After that fix, 8 restarts and 4 network updates ran without a fault.
+
+## Untethered runs (2026-12-04)
+
+On a power bank with position holding (the only behaviour then), it balanced for
+over a minute at a time and recovered from pushes that sent it 0.4-0.7 m,
+usually settling in 3-6 s (`../data/balance-untethered-1.csv`).
 
 ## Button and LED
 

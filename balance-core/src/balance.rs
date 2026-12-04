@@ -31,15 +31,26 @@ pub const INITIAL_GAINS: Gains = Gains {
 };
 
 pub const MAX_SPEED_MPS: f32 = 1.5;
+pub const FREE_TRIM_FRACTION: f32 = 0.3;
 const MAX_TRIM_DEG: f32 = 10.0;
+/// Without position holding, the balance point is learned at the full rate only
+/// for this long after engaging.
+const SETTLE_IN_S: f32 = 4.0;
 const MAX_LEAN_DEG: f32 = 6.0;
 
 pub struct Controller {
     pub gains: Gains,
     /// Estimated balance point.
     pub trim_deg: f32,
+    /// Return to where it was after being pushed. Learning the balance point
+    /// from wheel speed adds up to remembering position, so without this the
+    /// learning is slowed right down once settled.
+    pub hold_position: bool,
+    /// Fraction of `ki` used once settled, without position holding.
+    pub free_trim_fraction: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
+    elapsed_s: f32,
 }
 
 impl Controller {
@@ -47,12 +58,16 @@ impl Controller {
         Self {
             gains,
             trim_deg,
+            hold_position: false,
+            free_trim_fraction: FREE_TRIM_FRACTION,
             integral: 0.0,
+            elapsed_s: 0.0,
         }
     }
 
     pub fn reset(&mut self) {
         self.integral = 0.0;
+        self.elapsed_s = 0.0;
     }
 
     /// Returns the wheel speed to drive at, in m/s.
@@ -65,8 +80,14 @@ impl Controller {
         dt: f32,
     ) -> f32 {
         let g = self.gains;
+        self.elapsed_s += dt;
+        let learning = if self.hold_position || self.elapsed_s < SETTLE_IN_S {
+            g.ki
+        } else {
+            g.ki * self.free_trim_fraction
+        };
         self.trim_deg =
-            (self.trim_deg - g.ki * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
+            (self.trim_deg - learning * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
         let lean = (-g.kv * wheel_speed_mps - g.kx * position_m).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
         let error = angle_deg - (self.trim_deg + lean);
         self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);

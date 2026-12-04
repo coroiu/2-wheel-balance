@@ -3,7 +3,8 @@
 //! Commands: `arm` (one run), `session [seconds]` (re-arm after every stop,
 //! without time limits unless a duration is given), `stop`,
 //! `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
-//! `friction <duty> <smoothing>`, `limit <duty>`, `reboot`. The Feather's user button
+//! `friction <duty> <smoothing>`, `limit <duty>`, `hold on|off` (return after being pushed; off at startup),
+//! `reboot`. The Feather's user button
 //! starts an unlimited session, or stops whatever is armed. The LED colours are
 //! listed in `led::Status`.
 
@@ -24,7 +25,11 @@ const PERIOD: Duration = Duration::from_millis(5);
 const DEBOUNCE: Duration = Duration::from_millis(30);
 /// Pause before re-arming within a session.
 const REARM_DELAY: Duration = Duration::from_secs(2);
-/// Stop if the robot gets this far from where it started.
+/// Without position holding, coming to rest for this long moves the origin.
+const REST_SPEED_MPS: f32 = 0.05;
+const REST_TIME_S: f32 = 1.0;
+/// Stop if the robot gets this far from its origin: where it engaged or, without
+/// position holding, where it last came to rest.
 const MAX_TRAVEL_M: f32 = 1.5;
 /// Duty cap for early trials; raise with `limit`.
 const INITIAL_DUTY_LIMIT: f32 = 0.6;
@@ -64,6 +69,7 @@ fn main() -> anyhow::Result<()> {
     let mut odometry = Odometry::default();
     // `Some` while in a session, holding its end if it has one.
     let mut session: Option<Option<Instant>> = None;
+    let mut resting_s = 0.0f32;
     let mut button_down = false;
     let mut button_changed = Instant::now();
     let mut disarmed_since = Instant::now();
@@ -117,6 +123,10 @@ fn main() -> anyhow::Result<()> {
                 Some((&"reboot", [])) => {
                     board.motors.stop()?;
                     unsafe { esp_idf_svc::sys::esp_restart() }
+                }
+                Some((&"hold", &[mode @ ("on" | "off")])) => {
+                    controller.hold_position = mode == "on";
+                    odometry.reset_position();
                 }
                 Some((&"limit", rest)) => match parse::<1>(rest) {
                     Some([limit]) => duty_limit = limit.clamp(0.0, 1.0),
@@ -220,6 +230,14 @@ fn main() -> anyhow::Result<()> {
         let mut state = supervisor.update(angle - controller.trim_deg, dt);
         if state == State::Running && before != State::Running {
             controller.reset();
+            odometry.reset_position();
+        }
+        if odometry.speed_mps.abs() < REST_SPEED_MPS {
+            resting_s += dt;
+        } else {
+            resting_s = 0.0;
+        }
+        if !controller.hold_position && resting_s >= REST_TIME_S {
             odometry.reset_position();
         }
         if state == State::Running && odometry.position_m.abs() > MAX_TRAVEL_M {

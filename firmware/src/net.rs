@@ -2,7 +2,8 @@
 //!
 //! - UDP broadcast on `BEACON_PORT` announces the robot.
 //! - TCP `CONTROL_PORT`: `auth <token>`, then command lines. Silence for
-//!   `HEARTBEAT` stops the robot; send `ping` to keep it going.
+//!   `HEARTBEAT` ends the connection; send `ping` to keep it open. If the client
+//!   had armed the robot, that also stops it.
 //! - TCP `UPDATE_PORT`: `ota <token> <length>`, then the application image.
 //!
 //! The token travels unencrypted, so use this only on a trusted network.
@@ -149,13 +150,19 @@ fn control_session(stream: TcpStream, commands: &SyncSender<String>) -> anyhow::
     if let Ok(mut client) = NETWORK_CLIENT.lock() {
         *client = Some(stream.clone());
     }
+    // Only a client that armed the robot takes it down with it, so that merely
+    // watching does not end a session started with the button.
+    let mut armed_it = false;
     while let Some(line) = read_line(&mut reader) {
         if line != "ping" {
+            armed_it |= line == "arm" || line.starts_with("session");
             let _ = commands.try_send(line);
         }
     }
     // Lost or silent: stop. `send` waits so that this cannot be dropped.
-    let _ = commands.send("stop".into());
+    if armed_it {
+        let _ = commands.send("stop".into());
+    }
     if let Ok(mut client) = NETWORK_CLIENT.lock() {
         *client = None;
     }

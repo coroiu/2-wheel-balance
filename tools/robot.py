@@ -6,7 +6,8 @@
     tools/robot.py console --seconds 60 --send "2:session 55" --log run.log
     tools/robot.py update image.bin
 
---send takes SECONDS:COMMAND. The robot stops when the console disconnects.
+--send takes SECONDS:COMMAND. If the console armed the robot, disconnecting
+stops it.
 The token is read from firmware/wifi.env.
 """
 import argparse, os, select, socket, sys, time
@@ -38,6 +39,7 @@ def find(timeout=5.0):
 def console(host, args):
     queue = sorted((float(s.split(":", 1)[0]), s.split(":", 1)[1]) for s in args.send)
     log = open(args.log, "wb", buffering=0) if args.log else None
+    armed = any(c == "arm" or c.startswith("session") for _, c in queue)
     with socket.create_connection((host, CONTROL_PORT), timeout=5) as s:
         s.sendall(f"auth {token()}\n".encode())
         start = ping = time.time()
@@ -59,10 +61,12 @@ def console(host, args):
         except KeyboardInterrupt:
             pass
         finally:
-            try:
-                s.sendall(b"stop\n")
-            except OSError:
-                pass
+            # Leave a session someone else started alone.
+            if armed:
+                try:
+                    s.sendall(b"stop\n")
+                except OSError:
+                    pass
 
 def update(host, path):
     image = open(path, "rb").read()

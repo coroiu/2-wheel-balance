@@ -2,7 +2,7 @@
 //! encoder resolution come from measurements; the pendulum length, motor lag
 //! and friction under load are guesses.
 
-use balance_core::balance::{Controller, Gains, INITIAL_GAINS};
+use balance_core::balance::{Controller, Gains, FREE_TRIM_FRACTION, INITIAL_GAINS};
 use balance_core::motor::{speed_duty, FREE_FRICTION};
 use balance_core::odometry::{metres_per_count, Odometry, WHEEL_DIAMETER_M};
 use balance_core::tilt::{accel_angle_deg, ComplementaryFilter, FILTER_TIME_CONSTANT_S};
@@ -27,16 +27,58 @@ const PLANT: Plant = Plant {
 
 /// Returns (largest tilt after settling, final speed, final trim).
 fn run(gains: Gains, plant: &Plant, balance_point_deg: f32, seconds: f32) -> (f32, f32, f32) {
+    let mut controller = Controller::new(gains, 0.0);
+    controller.hold_position = true;
+    let result = simulate(controller, plant, balance_point_deg, seconds, None);
+    (result.worst_deg, result.speed, result.trim)
+}
+
+/// A shove on the body: an instant change of tilt rate.
+struct Push {
+    at_s: f32,
+    rate_dps: f32,
+}
+
+#[allow(dead_code)]
+struct Outcome {
+    worst_deg: f32,
+    speed: f32,
+    trim: f32,
+    /// After the push: time until the wheels stay slow.
+    settle_s: f32,
+    /// After the push: furthest and final distance from where it was pushed.
+    furthest_m: f32,
+    final_m: f32,
+}
+
+fn simulate(
+    mut controller: Controller,
+    plant: &Plant,
+    balance_point_deg: f32,
+    seconds: f32,
+    push: Option<Push>,
+) -> Outcome {
     let dt = 0.001;
     let mut filter = ComplementaryFilter::new(FILTER_TIME_CONSTANT_S);
-    let mut controller = Controller::new(gains, 0.0);
     let (mut theta, mut omega, mut v, mut command) = (3f32.to_radians(), 0f32, 0f32, 0f32);
     let (mut accel, mut alpha) = (0f32, 0f32);
     let mut worst = 0f32;
     let mut odometry = Odometry::default();
     let mut x = 0f32;
     let steps = (seconds / dt) as u32;
+    let (mut origin, mut furthest, mut last_fast) = (0f32, 0f32, 0f32);
+    let push_step = push.as_ref().map(|p| (p.at_s / dt) as u32);
     for step in 0..steps {
+        if Some(step) == push_step {
+            omega += push.as_ref().map_or(0.0, |p| p.rate_dps.to_radians());
+            origin = x;
+        }
+        if let Some(pushed_at) = push_step.filter(|p| step >= *p) {
+            furthest = furthest.max((x - origin).abs());
+            if v.abs() > 0.05 {
+                last_fast = (step - pushed_at) as f32 * dt;
+            }
+        }
         if step % 5 == 0 {
             // Sensor frame, including the disturbance from our own motion.
             let h = plant.imu_height_m;
@@ -68,11 +110,86 @@ fn run(gains: Gains, plant: &Plant, balance_point_deg: f32, seconds: f32) -> (f3
         // models an unknown balance point.
         theta += omega * dt;
         assert!(theta.abs() < 0.6, "fell after {:.2} s", step as f32 * dt);
-        if step > steps / 2 {
+        if step > steps / 2 && push_step.is_none() {
             worst = worst.max(theta.to_degrees().abs());
         }
     }
-    (worst, v, controller.trim_deg)
+    Outcome {
+        worst_deg: worst,
+        speed: v,
+        trim: controller.trim_deg,
+        settle_s: last_fast,
+        furthest_m: furthest,
+        final_m: x - origin,
+    }
+}
+
+fn pushed(gains: Gains, hold: bool, fraction: f32, rate_dps: f32) -> Option<Outcome> {
+    std::panic::catch_unwind(|| {
+        let mut controller = Controller::new(gains, 0.0);
+        controller.hold_position = hold;
+        controller.free_trim_fraction = fraction;
+        let push = Push {
+            at_s: 15.0,
+            rate_dps,
+        };
+        simulate(controller, &PLANT, -3.5, 40.0, Some(push))
+    })
+    .ok()
+}
+
+#[test]
+fn stays_where_pushed_unless_holding_position() {
+    let free = pushed(INITIAL_GAINS, false, FREE_TRIM_FRACTION, 150.0).expect("fell");
+    let held = pushed(INITIAL_GAINS, true, FREE_TRIM_FRACTION, 150.0).expect("fell");
+    assert!(held.final_m.abs() < 0.1, "held {}", held.final_m);
+    assert!(
+        free.final_m.abs() > 2.0 * held.final_m.abs(),
+        "free {}",
+        free.final_m
+    );
+}
+
+#[test]
+#[ignore]
+fn push_study() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let show = |name: &str, gains: Gains, hold: bool, fraction: f32| {
+        for rate in [-150.0, 150.0] {
+            match pushed(gains, hold, fraction, rate) {
+                Some(o) => println!(
+                    "{name:20} push {rate:5.0}: settle {:5.2}s furthest {:.2} final {:5.2}",
+                    o.settle_s, o.furthest_m, o.final_m
+                ),
+                None => println!("{name:20} push {rate:5.0}: fell"),
+            }
+        }
+    };
+    show("hold", INITIAL_GAINS, true, 0.15);
+    for fraction in [0.0, 0.1, 0.15, 0.3] {
+        show(&format!("free {fraction}"), INITIAL_GAINS, false, fraction);
+    }
+    for kv in [3.0, 4.0, 8.0, 10.0] {
+        let gains = Gains {
+            kv,
+            ..INITIAL_GAINS
+        };
+        show(&format!("free kv {kv}"), gains, false, 0.15);
+    }
+    for ka in [0.3, 0.7] {
+        let gains = Gains {
+            ka,
+            ..INITIAL_GAINS
+        };
+        show(&format!("free ka {ka}"), gains, false, 0.15);
+    }
+    for kp in [0.045, 0.09] {
+        let gains = Gains {
+            kp,
+            ..INITIAL_GAINS
+        };
+        show(&format!("free kp {kp}"), gains, false, 0.15);
+    }
 }
 
 #[test]
