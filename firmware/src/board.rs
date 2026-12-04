@@ -26,6 +26,17 @@ pub struct Board {
 
 impl Board {
     pub fn take() -> anyhow::Result<Self> {
+        // A software restart or panic leaves the PWM hardware running: it can
+        // keep driving the motors, and reconfiguring it mid-update hangs until
+        // power is cycled. Reset it before anything else.
+        unsafe {
+            esp_idf_svc::sys::periph_module_enable(
+                esp_idf_svc::sys::periph_module_t_PERIPH_LEDC_MODULE,
+            );
+            esp_idf_svc::sys::periph_module_reset(
+                esp_idf_svc::sys::periph_module_t_PERIPH_LEDC_MODULE,
+            );
+        }
         let p = Peripherals::take()?;
         let pins = p.pins;
 

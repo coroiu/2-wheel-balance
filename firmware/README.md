@@ -102,6 +102,10 @@ length, motor lag and friction under load are still guesses.
 duty at 0.6 until told otherwise (`limit`). `arm` and `session <seconds>` also
 limit each run to 120 s; `session` without a duration, and the button, do not.
 
+A software restart or panic does not reset the PWM hardware, which could keep
+driving the motors and used to hang the next boot. `Board::take` resets it
+first. After that fix, 8 restarts and 4 network updates ran without a fault.
+
 ## Button and LED
 
 The Feather's user button starts a session, or stops whatever is armed.

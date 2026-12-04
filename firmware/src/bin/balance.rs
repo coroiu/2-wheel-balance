@@ -3,7 +3,7 @@
 //! Commands: `arm` (one run), `session [seconds]` (re-arm after every stop,
 //! without time limits unless a duration is given), `stop`,
 //! `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
-//! `friction <duty> <smoothing>`, `limit <duty>`. The Feather's user button
+//! `friction <duty> <smoothing>`, `limit <duty>`, `reboot`. The Feather's user button
 //! starts an unlimited session, or stops whatever is armed. The LED colours are
 //! listed in `led::Status`.
 
@@ -113,6 +113,11 @@ fn main() -> anyhow::Result<()> {
                     Some([trim]) => controller.trim_deg = trim.clamp(-10.0, 10.0),
                     None => accepted = false,
                 },
+                // For testing that the firmware survives a software restart.
+                Some((&"reboot", [])) => {
+                    board.motors.stop()?;
+                    unsafe { esp_idf_svc::sys::esp_restart() }
+                }
                 Some((&"limit", rest)) => match parse::<1>(rest) {
                     Some([limit]) => duty_limit = limit.clamp(0.0, 1.0),
                     None => accepted = false,
@@ -135,6 +140,17 @@ fn main() -> anyhow::Result<()> {
             }
             let verdict = if accepted { "ok" } else { "rejected" };
             let _ = telemetry.try_send(format!("# {verdict}: {line}"));
+        }
+
+        // Writing flash stalls the processor, so do nothing but stay stopped.
+        if net::UPDATING.load(SeqCst) {
+            session = None;
+            supervisor.disarm();
+            board.motors.stop()?;
+            board.led.show(Status::Updating)?;
+            net::MOTORS_IDLE.store(true, SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
         }
 
         let reading = lsm9ds1::read_accel(&mut board.i2c)
@@ -200,11 +216,6 @@ fn main() -> anyhow::Result<()> {
             disarmed_since = now;
         }
 
-        if net::UPDATING.load(SeqCst) {
-            session = None;
-            supervisor.disarm();
-        }
-
         let before = supervisor.state();
         let mut state = supervisor.update(angle - controller.trim_deg, dt);
         if state == State::Running && before != State::Running {
@@ -217,9 +228,7 @@ fn main() -> anyhow::Result<()> {
             let _ = telemetry.try_send("# stopped: travelled too far".into());
         }
         net::MOTORS_IDLE.store(state != State::Running, SeqCst);
-        let status = if net::UPDATING.load(SeqCst) {
-            Status::Updating
-        } else if state == State::Running {
+        let status = if state == State::Running {
             Status::Running
         } else if state == State::Waiting || session.is_some() {
             Status::Armed
