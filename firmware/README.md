@@ -23,8 +23,9 @@ Tools: `cargo install espup espflash ldproxy`, then `espup install --targets esp
 
 - Adafruit Feather ESP32 V2 (ESP32 rev 3.0, 8 MB flash)
 - LSM9DS1 on I2C (SDA 22, SCL 20). GPIO2 must be high.
-- SparkFun TB6612FNG-style driver. Left IN1/IN2/PWM: 12/27/33. Right: 32/15/13.
-- Encoders: left 7/21, right 37/8. Poor quality.
+- SparkFun TB6612FNG-style driver. Right (USB end) IN1/IN2/PWM:
+  12/27/33. Left (IMU end): 32/15/13. The old C++ names these the other way.
+- Encoders: right 7/21, left 37/8.
 - 3S LiPo.
 
 The wheel axle runs along the IMU's Y axis, so tilt is a rotation about Y.
@@ -56,6 +57,15 @@ Forward (positive tilt) is away from the "DANKY" label.
 - At rest, gyro-only integration drifted under 1 degree per minute.
 - Encoders gave no stray edges with the wheels still.
 
+## Motors (battery, wheels off the ground)
+
+- Right motor, 20 kHz, brake decay: forward as commanded, breakaway about 0.04
+  duty, stops about 0.02, speed linear in duty up to 0.30. Its encoder had no
+  invalid transitions and counts down going forward. Data:
+  `../data/ramp-right-fwd-20khz-brake.csv`.
+- The old `src/wheel.cpp` copies channel A into the previous B reading, which
+  would corrupt its direction detection.
+
 ## Controller
 
 A DC motor command mostly sets wheel speed, but catching a fall takes
@@ -70,6 +80,6 @@ The original flash contents are backed up outside the repo, in
 
 ## Not yet verified on the robot
 
-- Motor directions (`LEFT_SIGN`, `RIGHT_SIGN` in `src/motors.rs`)
+- Left motor direction (`LEFT_SIGN` in `src/motors.rs`)
 - Motor friction values and all controller gains (simulation only)
 - Whether the driver's STBY pin is tied high

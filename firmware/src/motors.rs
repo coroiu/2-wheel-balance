@@ -43,10 +43,11 @@ impl Motor {
     }
 }
 
-/// Maps "positive is forward" to each motor's direction. Derived from the old
-/// firmware and not yet checked with the motors powered.
-pub const LEFT_SIGN: f32 = 1.0;
-pub const RIGHT_SIGN: f32 = -1.0;
+/// Maps "positive is forward" to each motor's direction. Left and right are as
+/// seen facing forward. The right sign is checked on the robot; the left one is
+/// derived from the old firmware and not yet checked.
+pub const LEFT_SIGN: f32 = -1.0;
+pub const RIGHT_SIGN: f32 = 1.0;
 
 pub struct Motors {
     pub left: Motor,

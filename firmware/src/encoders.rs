@@ -53,8 +53,9 @@ impl Encoder {
     }
 }
 
-pub static LEFT: Encoder = Encoder::new(7, 21);
-pub static RIGHT: Encoder = Encoder::new(37, 8);
+pub static LEFT: Encoder = Encoder::new(37, 8);
+/// Counts down when driving forward.
+pub static RIGHT: Encoder = Encoder::new(7, 21);
 
 unsafe extern "C" fn on_edge(argument: *mut c_void) {
     let encoder = &*(argument as *const Encoder);

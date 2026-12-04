@@ -1,4 +1,4 @@
-# 2026-12-04, wheels off the ground, battery, 20 kHz, brake decay: ramp left fwd, max 0.3
+# 2026-12-04, wheels off the ground, battery, 20 kHz, brake decay: right wheel (commanded as "left" before the naming fix), forward, max 0.3
 duty,edges,invalid,position
 0.00,0,0,0
 0.01,0,0,0

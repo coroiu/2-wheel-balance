@@ -34,12 +34,12 @@ impl Board {
             }};
         }
         let motors = Motors {
-            left: Motor {
+            right: Motor {
                 in1: channel!(channel0, gpio12),
                 in2: channel!(channel1, gpio27),
                 pwm: channel!(channel2, gpio33),
             },
-            right: Motor {
+            left: Motor {
                 in1: channel!(channel3, gpio32),
                 in2: channel!(channel4, gpio15),
                 pwm: channel!(channel5, gpio13),
