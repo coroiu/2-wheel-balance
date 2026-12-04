@@ -1,6 +1,6 @@
 //! Balance controller. Starts disarmed.
 //!
-//! Commands: `arm`, `stop`, `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
+//! Commands: `arm`, `session` (re-arm after every stop for two minutes), `stop`, `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
 //! `friction <duty> <smoothing>`, `limit <duty>`. After `arm`, hold the robot upright until the
 //! motors engage.
 
@@ -15,6 +15,9 @@ use balance_firmware::encoders;
 use balance_firmware::{console, lsm9ds1};
 
 const PERIOD: Duration = Duration::from_millis(5);
+const SESSION: Duration = Duration::from_secs(120);
+/// Pause before re-arming within a session.
+const REARM_DELAY: Duration = Duration::from_secs(2);
 /// Stop if the robot gets this far from where it started.
 const MAX_TRAVEL_M: f32 = 1.5;
 /// Duty cap for early trials; raise with `limit`.
@@ -49,6 +52,8 @@ fn main() -> anyhow::Result<()> {
     let mut compensation = FREE_FRICTION;
     let mut duty_limit = INITIAL_DUTY_LIMIT;
     let mut odometry = Odometry::default();
+    let mut session_end: Option<Instant> = None;
+    let mut disarmed_since = Instant::now();
     let mut last = Instant::now();
     let mut next = last;
     let mut count = 0u32;
@@ -62,6 +67,11 @@ fn main() -> anyhow::Result<()> {
             let mut accepted = true;
             match words.split_first() {
                 Some((&"arm", [])) => {
+                    controller.reset();
+                    supervisor.arm();
+                }
+                Some((&"session", [])) => {
+                    session_end = Some(Instant::now() + SESSION);
                     controller.reset();
                     supervisor.arm();
                 }
@@ -97,6 +107,7 @@ fn main() -> anyhow::Result<()> {
                 },
                 // Anything unrecognised also stops the motors.
                 _ => {
+                    session_end = None;
                     supervisor.disarm();
                     accepted = words.as_slice() == ["stop"];
                 }
@@ -112,6 +123,7 @@ fn main() -> anyhow::Result<()> {
             Err(error) => {
                 board.motors.stop()?;
                 supervisor.disarm();
+                session_end = None;
                 let _ = telemetry.try_send(format!("# imu error: {error}"));
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
@@ -128,6 +140,22 @@ fn main() -> anyhow::Result<()> {
         // The right encoder counts down going forward.
         let counts = (encoders::LEFT.counts().position - encoders::RIGHT.counts().position) as f32;
         odometry.update(counts / 2.0, angle, dt);
+
+        match session_end {
+            Some(end) if now >= end => {
+                session_end = None;
+                supervisor.disarm();
+            }
+            Some(_) if supervisor.state() == State::Disarmed => {
+                if now - disarmed_since >= REARM_DELAY {
+                    supervisor.arm();
+                }
+            }
+            _ => {}
+        }
+        if supervisor.state() != State::Disarmed {
+            disarmed_since = now;
+        }
 
         let before = supervisor.state();
         let mut state = supervisor.update(angle - controller.trim_deg, dt);
