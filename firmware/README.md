@@ -136,6 +136,19 @@ A software restart or panic does not reset the PWM hardware, which could keep
 driving the motors and used to hang the next boot. `Board::take` resets it
 first. After that fix, 8 restarts and 4 network updates ran without a fault.
 
+## Driving
+
+`drive <speed> <turn>` in m/s, limited to 0.4 and 0.2 (`balance-core/src/drive.rs`).
+A request lapses after 0.4 s, so a lost connection leaves the robot balancing.
+Speed changes are eased in at 0.5 m/s². Turning adds to the left wheel and takes
+from the right, using only the duty that balancing leaves. While driving, the
+balance point is not learned and the travel limit does not apply. A balance
+point error of e degrees shows up as a speed error of about e/6 m/s.
+
+    tools/robot.py console --seconds 8 --drive 2:1.5:0.15:0 --log drive.log
+
+Tested in the simulation only.
+
 ## Untethered runs (2026-12-04)
 
 On a power bank with position holding (the only behaviour then), it balanced for

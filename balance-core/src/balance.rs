@@ -53,6 +53,8 @@ pub struct Controller {
     pub hold_position: bool,
     /// Fraction of `ki` used once settled, without position holding.
     pub free_trim_fraction: f32,
+    /// Wheel speed to settle at: zero to stand still.
+    pub drive_mps: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
@@ -67,6 +69,7 @@ impl Controller {
             trim_deg,
             hold_position: false,
             free_trim_fraction: FREE_TRIM_FRACTION,
+            drive_mps: 0.0,
             integral: 0.0,
             elapsed_s: 0.0,
             calm_s: 0.0,
@@ -74,6 +77,7 @@ impl Controller {
     }
 
     pub fn reset(&mut self) {
+        self.drive_mps = 0.0;
         self.integral = 0.0;
         self.elapsed_s = 0.0;
         self.calm_s = 0.0;
@@ -90,23 +94,28 @@ impl Controller {
     ) -> f32 {
         let g = self.gains;
         self.elapsed_s += dt;
-        if rate_dps.abs() > PUSH_RATE_DPS {
+        let driving = self.drive_mps != 0.0;
+        if driving || rate_dps.abs() > PUSH_RATE_DPS {
             self.calm_s = 0.0;
         } else {
             self.calm_s += dt;
         }
-        let learning = if self.hold_position || self.elapsed_s < SETTLE_IN_S {
+        let learning = if driving {
+            0.0
+        } else if self.hold_position || self.elapsed_s < SETTLE_IN_S {
             g.ki
         } else if self.calm_s >= PUSH_PAUSE_S {
             g.ki * self.free_trim_fraction
         } else {
-            // Rolling while being pushed says nothing about the balance point,
-            // and learning from it makes the robot drift afterwards.
+            // Rolling while being pushed or driven says nothing about the
+            // balance point, and learning from it makes the robot drift
+            // afterwards.
             0.0
         };
         self.trim_deg =
             (self.trim_deg - learning * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
-        let lean = (-g.kv * wheel_speed_mps - g.kx * position_m).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
+        let lean = (-g.kv * (wheel_speed_mps - self.drive_mps) - g.kx * position_m)
+            .clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
         let error = angle_deg - (self.trim_deg + lean);
         self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);
         (g.kp * error + g.kd * rate_dps + self.integral).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS)

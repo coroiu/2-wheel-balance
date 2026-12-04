@@ -3,6 +3,7 @@
 //! and friction under load are guesses.
 
 use balance_core::balance::{Controller, Gains, FREE_TRIM_FRACTION, INITIAL_GAINS};
+use balance_core::drive::Drive;
 use balance_core::motor::{speed_duty, FREE_FRICTION};
 use balance_core::odometry::{metres_per_count, Odometry, WHEEL_DIAMETER_M};
 use balance_core::tilt::{
@@ -34,8 +35,15 @@ const PLANT: Plant = Plant {
 fn run(gains: Gains, plant: &Plant, balance_point_deg: f32, seconds: f32) -> (f32, f32, f32) {
     let mut controller = Controller::new(gains, 0.0);
     controller.hold_position = true;
-    let result = simulate(controller, plant, balance_point_deg, seconds, None);
+    let result = simulate(controller, plant, balance_point_deg, seconds, None, None);
     (result.worst_deg, result.speed, result.trim)
+}
+
+/// A remote control request, repeated like the real thing.
+struct DriveRequest {
+    from_s: f32,
+    until_s: f32,
+    speed_mps: f32,
 }
 
 /// A shove on the body: an instant change of tilt rate.
@@ -54,6 +62,8 @@ struct Outcome {
     /// After the push: furthest and final distance from where it was pushed.
     furthest_m: f32,
     final_m: f32,
+    /// Distance covered since the drive request began.
+    driven_m: f32,
 }
 
 fn simulate(
@@ -62,7 +72,10 @@ fn simulate(
     balance_point_deg: f32,
     seconds: f32,
     push: Option<Push>,
+    drive_request: Option<DriveRequest>,
 ) -> Outcome {
+    let mut drive = Drive::default();
+    let mut driven_from = 0f32;
     let dt = 0.001;
     let mut filter = ComplementaryFilter::new(FILTER_TIME_CONSTANT_S);
     let (mut theta, mut omega, mut v, mut command) = (3f32.to_radians(), 0f32, 0f32, 0f32);
@@ -85,7 +98,18 @@ fn simulate(
                 last_fast = (step - pushed_at) as f32 * dt;
             }
         }
+        if let Some(r) = &drive_request {
+            let t = step as f32 * dt;
+            if step == (r.from_s / dt) as u32 {
+                driven_from = x;
+            }
+            if step % 100 == 0 && t >= r.from_s && t < r.until_s {
+                drive.request(r.speed_mps, 0.0);
+            }
+        }
         if step % 5 == 0 {
+            drive.update(0.005);
+            controller.drive_mps = drive.speed_mps;
             // Sensor frame, including the disturbance from our own motion.
             let h = plant.imu_height_m;
             let ax = accel * theta.cos() - G * theta.sin() + h * alpha;
@@ -132,6 +156,7 @@ fn simulate(
         settle_s: last_fast,
         furthest_m: furthest,
         final_m: x - origin,
+        driven_m: x - driven_from,
     }
 }
 
@@ -144,7 +169,7 @@ fn pushed(gains: Gains, hold: bool, fraction: f32, rate_dps: f32) -> Option<Outc
             at_s: 15.0,
             rate_dps,
         };
-        simulate(controller, &PLANT, -3.5, 40.0, Some(push))
+        simulate(controller, &PLANT, -3.5, 40.0, Some(push), None)
     })
     .ok()
 }
@@ -333,7 +358,7 @@ fn correction_study() {
                             rate_dps: 150.0,
                         };
                         let c = Controller::new(gains, 0.0);
-                        simulate(c, &plant, -3.5, 40.0, Some(push))
+                        simulate(c, &plant, -3.5, 40.0, Some(push), None)
                     });
                     let text = match result {
                         Ok(o) => format!(
@@ -347,4 +372,41 @@ fn correction_study() {
             }
         }
     }
+}
+
+#[test]
+fn drives_about_as_far_as_asked_and_stops() {
+    for plant in &fitted_plants_for_driving() {
+        for speed_mps in [-0.2, 0.2] {
+            let mut controller = Controller::new(INITIAL_GAINS, -3.5);
+            controller.free_trim_fraction = FREE_TRIM_FRACTION;
+            let request = DriveRequest {
+                from_s: 15.0,
+                until_s: 18.0,
+                speed_mps,
+            };
+            let o = simulate(controller, plant, -3.5, 30.0, None, Some(request));
+            println!(
+                "drive {speed_mps}: covered {:.2} m, speed {:.3}",
+                o.driven_m, o.speed
+            );
+            // Three seconds at 0.2 m/s, plus easing in and any leftover drift.
+            let covered = o.driven_m * speed_mps.signum();
+            assert!(covered > 0.3 && covered < 1.1, "covered {covered}");
+            assert!(o.speed.abs() < 0.1, "speed {}", o.speed);
+        }
+    }
+}
+
+fn fitted_plants_for_driving() -> Vec<Plant> {
+    [0.08, 0.11, 0.15]
+        .into_iter()
+        .map(|pendulum_m| Plant {
+            pendulum_m,
+            motor_tau_s: 0.16,
+            top_speed: 2.4,
+            friction_duty: 0.045,
+            ..PLANT
+        })
+        .collect()
 }

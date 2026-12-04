@@ -3,8 +3,10 @@
 //! Commands: `arm` (one run), `session [seconds]` (re-arm after every stop,
 //! without time limits unless a duration is given), `stop`,
 //! `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
-//! `friction <duty> <smoothing>`, `limit <duty>`, `hold on|off` (return after being pushed; off at startup),
-//! `reboot`. The Feather's user button
+//! `friction <duty> <smoothing>`, `limit <duty>`, `hold on|off` (return after
+//! being pushed; off at startup), `drive <m/s> <turn m/s>` (lapses unless
+//! repeated; turning speeds up the left wheel and slows the right), `reboot`.
+//! The Feather's user button
 //! starts an unlimited session, or stops whatever is armed. The LED colours are
 //! listed in `led::Status`.
 
@@ -12,7 +14,8 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
 
 use balance_core::balance::{Controller, Gains, State, Supervisor, INITIAL_GAINS, MAX_RUN_S};
-use balance_core::motor::{speed_duty, Compensation, FREE_FRICTION};
+use balance_core::drive::{wheel_duties, Drive};
+use balance_core::motor::{Compensation, FREE_FRICTION};
 use balance_core::odometry::Odometry;
 use balance_core::tilt::{
     accel_angle_deg, ComplementaryFilter, MotionCorrection, FILTER_TIME_CONSTANT_S,
@@ -70,6 +73,9 @@ fn main() -> anyhow::Result<()> {
     let mut duty_limit = INITIAL_DUTY_LIMIT;
     let mut odometry = Odometry::default();
     let mut correction = MotionCorrection::default();
+    let mut drive = Drive::default();
+    // Half the difference between the wheels, left minus right.
+    let mut turning = Odometry::default();
     // `Some` while in a session, holding its end if it has one.
     let mut session: Option<Option<Instant>> = None;
     let mut resting_s = 0.0f32;
@@ -80,12 +86,24 @@ fn main() -> anyhow::Result<()> {
     let mut next = last;
     let mut count = 0u32;
     let mut max_dt = 0.0f32;
-    let _ = telemetry
-        .send("state,angle,rate,target_mps,duty,trim,speed_mps,position_m,max_dt_ms".into());
+    let _ = telemetry.send(
+        "state,angle,rate,target_mps,duty,trim,speed_mps,position_m,max_dt_ms,drive_mps,turn_mps"
+            .into(),
+    );
 
     loop {
         while let Ok(line) = commands.try_recv() {
             let words: Vec<&str> = line.split_whitespace().collect();
+            // Arrives many times a second, so it is not acknowledged.
+            if let Some((&"drive", rest)) = words.split_first() {
+                match parse::<2>(rest) {
+                    Some([speed, turn]) => drive.request(speed, turn),
+                    None => {
+                        let _ = telemetry.try_send(format!("# rejected: {line}"));
+                    }
+                }
+                continue;
+            }
             let mut accepted = true;
             match words.split_first() {
                 Some((&"arm", [])) => {
@@ -191,8 +209,11 @@ fn main() -> anyhow::Result<()> {
         let angle = filter.update(rate, accel_angle, dt);
 
         // The right encoder counts down going forward.
-        let counts = (encoders::LEFT.counts().position - encoders::RIGHT.counts().position) as f32;
-        odometry.update(counts / 2.0, angle, dt);
+        let left = encoders::LEFT.counts().position as f32;
+        let right = -encoders::RIGHT.counts().position as f32;
+        odometry.update((left + right) / 2.0, angle, dt);
+        // Tilting moves both wheels alike, so it cancels here.
+        turning.update((left - right) / 2.0, 0.0, dt);
 
         let pressed = board.button.is_low();
         if pressed != button_down && now - button_changed >= DEBOUNCE {
@@ -233,6 +254,11 @@ fn main() -> anyhow::Result<()> {
 
         let before = supervisor.state();
         let mut state = supervisor.update(angle - controller.trim_deg, dt);
+        if state != State::Running || before != State::Running {
+            // Never set off the moment it engages.
+            drive.reset();
+        }
+        drive.update(dt);
         if state == State::Running && before != State::Running {
             controller.reset();
             odometry.reset_position();
@@ -242,7 +268,8 @@ fn main() -> anyhow::Result<()> {
         } else {
             resting_s = 0.0;
         }
-        if !controller.hold_position && resting_s >= REST_TIME_S {
+        // Driving is meant to travel, so the limit counts from where it ends.
+        if drive.is_active() || (!controller.hold_position && resting_s >= REST_TIME_S) {
             odometry.reset_position();
         }
         if state == State::Running && odometry.position_m.abs() > MAX_TRAVEL_M {
@@ -259,15 +286,23 @@ fn main() -> anyhow::Result<()> {
             Status::Idle
         };
         board.led.show(status)?;
-        let (target, duty) = if state == State::Running {
+        let (target, duties) = if state == State::Running {
+            controller.drive_mps = drive.speed_mps;
             let target =
                 controller.update(angle, rate, odometry.speed_mps, odometry.position_m, dt);
-            let duty = speed_duty(&compensation, target, odometry.speed_mps);
-            (target, duty.clamp(-duty_limit, duty_limit))
+            let duties = wheel_duties(
+                &compensation,
+                duty_limit,
+                target,
+                odometry.speed_mps,
+                drive.turn_mps,
+                turning.speed_mps,
+            );
+            (target, duties)
         } else {
-            (0.0, 0.0)
+            (0.0, (0.0, 0.0))
         };
-        if let Err(error) = board.motors.set(duty, duty) {
+        if let Err(error) = board.motors.set(duties.0, duties.1) {
             supervisor.disarm();
             let _ = board.motors.stop();
             let _ = telemetry.try_send(format!("# motor error: {error}"));
@@ -276,11 +311,14 @@ fn main() -> anyhow::Result<()> {
         count += 1;
         if count % 4 == 0 {
             let _ = telemetry.try_send(format!(
-                "{state:?},{angle:.2},{rate:.2},{target:.3},{duty:.3},{:.2},{:.3},{:.3},{:.2}",
+                "{state:?},{angle:.2},{rate:.2},{target:.3},{:.3},{:.2},{:.3},{:.3},{:.2},{:.3},{:.3}",
+                (duties.0 + duties.1) / 2.0,
                 controller.trim_deg,
                 odometry.speed_mps,
                 odometry.position_m,
-                max_dt * 1000.0
+                max_dt * 1000.0,
+                drive.speed_mps,
+                turning.speed_mps
             ));
             max_dt = 0.0;
         }

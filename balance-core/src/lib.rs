@@ -4,6 +4,7 @@
 //! (sensor +X). Motor commands are in -1..=1 and positive drives forward.
 
 pub mod balance;
+pub mod drive;
 pub mod encoder;
 pub mod motor;
 pub mod odometry;
