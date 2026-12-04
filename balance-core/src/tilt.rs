@@ -6,6 +6,37 @@ pub fn accel_angle_deg(ax: f32, az: f32) -> f32 {
     (-ax).atan2(az).to_degrees()
 }
 
+const GRAVITY_MPS2: f32 = 9.81;
+/// More than the motors can do, so beyond this the wheel speed is not to be
+/// trusted.
+const MAX_ACCEL_MPS2: f32 = 8.0;
+
+/// Height of the IMU above the wheel axle. Fitted to recordings, not measured.
+const IMU_HEIGHT_M: f32 = 0.09;
+
+/// Removes the robot's own acceleration, known from the wheels and gyro, from
+/// the accelerometer angle. Without this, accelerating forward reads as leaning
+/// back, by about 6 degrees per m/s^2.
+#[derive(Default)]
+pub struct MotionCorrection {
+    previous_speed_mps: f32,
+    previous_rate_dps: f32,
+}
+
+impl MotionCorrection {
+    /// Degrees to add to the accelerometer angle.
+    pub fn update(&mut self, speed_mps: f32, rate_dps: f32, dt: f32) -> f32 {
+        // Of the axle, plus that of the IMU swinging about it.
+        let swing = (rate_dps - self.previous_rate_dps).to_radians() * IMU_HEIGHT_M;
+        let accel = (speed_mps - self.previous_speed_mps + swing) / dt;
+        self.previous_speed_mps = speed_mps;
+        self.previous_rate_dps = rate_dps;
+        (accel.clamp(-MAX_ACCEL_MPS2, MAX_ACCEL_MPS2) / GRAVITY_MPS2)
+            .atan()
+            .to_degrees()
+    }
+}
+
 /// Gyro bias measurement. Restarts itself if the robot moves.
 pub struct BiasCalibrator {
     samples: u32,
@@ -127,6 +158,15 @@ impl ComplementaryFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_acceleration_is_removed() {
+        let mut correction = MotionCorrection::default();
+        // Upright and accelerating forward at 2 m/s^2 reads as leaning back.
+        let measured = accel_angle_deg(2.0, 9.81);
+        let corrected = measured + correction.update(0.01, 0.0, 0.005);
+        assert!(measured < -11.0 && corrected.abs() < 0.01, "{corrected}");
+    }
 
     #[test]
     fn leaning_forward_is_positive() {

@@ -110,6 +110,18 @@ oscillated with duty at the limit and drove 1.5 m after engaging
 something that matters, so do not trust its gain rankings until it reproduces
 that run.
 
+The accelerometer angle is corrected for the robot's own acceleration, from the
+wheel speed and gyro (`MotionCorrection`). Without it the tilt estimate was off
+by up to about 4 degrees during hard corrections, and the robot rolled slowly
+forward and then snapped back about every 5 s
+(`../data/balance-untethered-3.csv`). Replayed on that recording and the first
+untethered one, the correction brings disagreement with the gyro over 1 s from
+0.77 and 0.54 degrees RMS to about 0.68 and 0.40 with the sensor swing included,
+down from 1.78 and 0.87 without any correction. The simulation already modelled
+this error but did not reproduce that cycle, and with the correction it keeps
+moving after a push for the longer pendulum, so something is still missing,
+probably gearbox slack.
+
 `balance` stops itself beyond 35 degrees of tilt or 1.5 m of travel, and caps
 duty at 0.6 until told otherwise (`limit`). `arm` and `session <seconds>` also
 limit each run to 120 s; `session` without a duration, and the button, do not.

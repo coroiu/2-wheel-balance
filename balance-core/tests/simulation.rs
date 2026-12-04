@@ -5,7 +5,9 @@
 use balance_core::balance::{Controller, Gains, FREE_TRIM_FRACTION, INITIAL_GAINS};
 use balance_core::motor::{speed_duty, FREE_FRICTION};
 use balance_core::odometry::{metres_per_count, Odometry, WHEEL_DIAMETER_M};
-use balance_core::tilt::{accel_angle_deg, ComplementaryFilter, FILTER_TIME_CONSTANT_S};
+use balance_core::tilt::{
+    accel_angle_deg, ComplementaryFilter, MotionCorrection, FILTER_TIME_CONSTANT_S,
+};
 
 const G: f32 = 9.81;
 
@@ -15,6 +17,8 @@ struct Plant {
     top_speed: f32,
     motor_tau_s: f32,
     friction_duty: f32,
+    /// Whether the firmware removes wheel acceleration from the accelerometer.
+    correct_motion: bool,
 }
 
 const PLANT: Plant = Plant {
@@ -23,6 +27,7 @@ const PLANT: Plant = Plant {
     top_speed: 2.2,
     motor_tau_s: 0.08,
     friction_duty: 0.06,
+    correct_motion: true,
 };
 
 /// Returns (largest tilt after settling, final speed, final trim).
@@ -64,6 +69,7 @@ fn simulate(
     let (mut accel, mut alpha) = (0f32, 0f32);
     let mut worst = 0f32;
     let mut odometry = Odometry::default();
+    let mut correction = MotionCorrection::default();
     let mut x = 0f32;
     let steps = (seconds / dt) as u32;
     let (mut origin, mut furthest, mut last_fast) = (0f32, 0f32, 0f32);
@@ -85,7 +91,12 @@ fn simulate(
             let ax = accel * theta.cos() - G * theta.sin() + h * alpha;
             let az = accel * theta.sin() + G * theta.cos() - h * omega * omega;
             let rate = omega.to_degrees();
-            let measured = filter.update(rate, accel_angle_deg(ax, az) + balance_point_deg, 0.005);
+            let mut accel_angle = accel_angle_deg(ax, az) + balance_point_deg;
+            let removed = correction.update(odometry.speed_mps, rate, 0.005);
+            if plant.correct_motion {
+                accel_angle += removed;
+            }
+            let measured = filter.update(rate, accel_angle, 0.005);
             // The encoders see the wheels relative to the tilting body.
             let relative = x - theta * WHEEL_DIAMETER_M / 2.0;
             let counts = (relative / metres_per_count()).floor();
@@ -290,4 +301,50 @@ fn gain_search() {
 
 fn attempt(gains: Gains, plant: &Plant) -> Option<(f32, f32, f32)> {
     std::panic::catch_unwind(|| run(gains, plant, -3.5, 25.0)).ok()
+}
+
+#[test]
+#[ignore]
+fn correction_study() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let aggressive = Gains {
+        kp: 0.09,
+        kd: 0.006,
+        ka: 0.6,
+        kv: 8.0,
+        ki: 1.5,
+        kx: 0.0,
+    };
+    for (name, gains) in [("current", INITIAL_GAINS), ("aggressive", aggressive)] {
+        for correct_motion in [false, true] {
+            for imu_height_m in [0.05, 0.09, 0.13] {
+                for pendulum_m in [0.08, 0.15] {
+                    let plant = Plant {
+                        correct_motion,
+                        imu_height_m,
+                        pendulum_m,
+                        motor_tau_s: 0.16,
+                        top_speed: 2.4,
+                        friction_duty: 0.045,
+                    };
+                    let result = std::panic::catch_unwind(|| {
+                        let push = Push {
+                            at_s: 15.0,
+                            rate_dps: 150.0,
+                        };
+                        let c = Controller::new(gains, 0.0);
+                        simulate(c, &plant, -3.5, 40.0, Some(push))
+                    });
+                    let text = match result {
+                        Ok(o) => format!(
+                            "settle {:5.2} furthest {:.2} final {:5.2}",
+                            o.settle_s, o.furthest_m, o.final_m
+                        ),
+                        Err(_) => "fell".into(),
+                    };
+                    println!("RESULT {name:10} corrected {correct_motion:5} h {imu_height_m} l {pendulum_m}: {text}");
+                }
+            }
+        }
+    }
 }

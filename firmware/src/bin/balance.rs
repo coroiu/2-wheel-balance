@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use balance_core::balance::{Controller, Gains, State, Supervisor, INITIAL_GAINS, MAX_RUN_S};
 use balance_core::motor::{speed_duty, Compensation, FREE_FRICTION};
 use balance_core::odometry::Odometry;
-use balance_core::tilt::{accel_angle_deg, ComplementaryFilter, FILTER_TIME_CONSTANT_S};
+use balance_core::tilt::{
+    accel_angle_deg, ComplementaryFilter, MotionCorrection, FILTER_TIME_CONSTANT_S,
+};
 use balance_firmware::board::Board;
 use balance_firmware::encoders;
 use balance_firmware::led::Status;
@@ -67,6 +69,7 @@ fn main() -> anyhow::Result<()> {
     let mut compensation = FREE_FRICTION;
     let mut duty_limit = INITIAL_DUTY_LIMIT;
     let mut odometry = Odometry::default();
+    let mut correction = MotionCorrection::default();
     // `Some` while in a session, holding its end if it has one.
     let mut session: Option<Option<Instant>> = None;
     let mut resting_s = 0.0f32;
@@ -183,7 +186,9 @@ fn main() -> anyhow::Result<()> {
         max_dt = max_dt.max(dt);
 
         let rate = lsm9ds1::tilt_rate(g, bias);
-        let angle = filter.update(rate, accel_angle_deg(a[0], a[2]), dt);
+        let accel_angle =
+            accel_angle_deg(a[0], a[2]) + correction.update(odometry.speed_mps, rate, dt);
+        let angle = filter.update(rate, accel_angle, dt);
 
         // The right encoder counts down going forward.
         let counts = (encoders::LEFT.counts().position - encoders::RIGHT.counts().position) as f32;
