@@ -16,34 +16,26 @@ pub struct Gains {
     pub kv: f32,
     /// Degrees per second of trim change per m/s of wheel speed.
     pub ki: f32,
-    /// Degrees of target lean per metre from the starting point, only while
-    /// holding position.
+    /// Degrees of target lean per metre from the starting point.
     pub kx: f32,
 }
 
-/// From the push search in `tests/simulation.rs`, on a motor model fitted to
-/// recordings from the robot.
+/// From the search in `tests/simulation.rs`. Not tuned on the robot.
 pub const INITIAL_GAINS: Gains = Gains {
-    kp: 0.09,
-    kd: 0.006,
-    ka: 0.6,
-    kv: 8.0,
-    ki: 1.5,
-    kx: 1.0,
+    kp: 0.06,
+    kd: 0.003,
+    ka: 0.45,
+    kv: 6.0,
+    ki: 2.0,
+    kx: 0.0,
 };
 
 pub const MAX_SPEED_MPS: f32 = 1.5;
-pub const FREE_TRIM_FRACTION: f32 = 1.0;
+pub const FREE_TRIM_FRACTION: f32 = 0.3;
 const MAX_TRIM_DEG: f32 = 10.0;
 /// Without position holding, the balance point is learned at the full rate only
 /// for this long after engaging.
 const SETTLE_IN_S: f32 = 4.0;
-/// Tilt rate or wheel speed that means the robot has been pushed. Standing, it
-/// stays well below both.
-const PUSH_RATE_DPS: f32 = 50.0;
-const PUSH_SPEED_MPS: f32 = 0.35;
-/// How long after a push the balance point is left alone.
-const PUSH_PAUSE_S: f32 = 3.0;
 const MAX_LEAN_DEG: f32 = 6.0;
 
 pub struct Controller {
@@ -52,14 +44,13 @@ pub struct Controller {
     pub trim_deg: f32,
     /// Return to where it was after being pushed. Learning the balance point
     /// from wheel speed adds up to remembering position, so without this the
-    /// learning pauses while the robot is being pushed around.
+    /// learning is slowed right down once settled.
     pub hold_position: bool,
-    /// Fraction of `ki` used when calm and settled, without position holding.
+    /// Fraction of `ki` used once settled, without position holding.
     pub free_trim_fraction: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
-    calm_s: f32,
 }
 
 impl Controller {
@@ -71,14 +62,12 @@ impl Controller {
             free_trim_fraction: FREE_TRIM_FRACTION,
             integral: 0.0,
             elapsed_s: 0.0,
-            calm_s: 0.0,
         }
     }
 
     pub fn reset(&mut self) {
         self.integral = 0.0;
         self.elapsed_s = 0.0;
-        self.calm_s = 0.0;
     }
 
     /// Returns the wheel speed to drive at, in m/s.
@@ -92,22 +81,14 @@ impl Controller {
     ) -> f32 {
         let g = self.gains;
         self.elapsed_s += dt;
-        if rate_dps.abs() > PUSH_RATE_DPS || wheel_speed_mps.abs() > PUSH_SPEED_MPS {
-            self.calm_s = 0.0;
-        } else {
-            self.calm_s += dt;
-        }
         let learning = if self.hold_position || self.elapsed_s < SETTLE_IN_S {
             g.ki
-        } else if self.calm_s >= PUSH_PAUSE_S {
-            g.ki * self.free_trim_fraction
         } else {
-            0.0
+            g.ki * self.free_trim_fraction
         };
         self.trim_deg =
             (self.trim_deg - learning * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
-        let kx = if self.hold_position { g.kx } else { 0.0 };
-        let lean = (-g.kv * wheel_speed_mps - kx * position_m).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
+        let lean = (-g.kv * wheel_speed_mps - g.kx * position_m).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
         let error = angle_deg - (self.trim_deg + lean);
         self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);
         (g.kp * error + g.kd * rate_dps + self.integral).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS)
