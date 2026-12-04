@@ -47,6 +47,10 @@ const PUSH_PAUSE_S: f32 = 1.5;
 /// too small at low speeds to overcome friction and slack in the gears.
 const DRIVE_KI: f32 = 6.0;
 const MAX_DRIVE_LEAN_DEG: f32 = 3.0;
+/// After driving, the extra lean keeps working to stop until the wheels are this
+/// slow, for at most `BRAKE_TIME_S`. Without it the robot coasts a long way.
+const BRAKED_SPEED_MPS: f32 = 0.03;
+const BRAKE_TIME_S: f32 = 2.0;
 /// How fast that extra lean goes away after driving.
 const DRIVE_LEAN_RELEASE_S: f32 = 0.2;
 
@@ -62,8 +66,10 @@ pub struct Controller {
     pub free_trim_fraction: f32,
     /// Wheel speed to settle at: zero to stand still.
     pub drive_mps: f32,
-    /// Extra lean built up while driving.
+    /// Extra lean built up while driving and braking.
     drive_lean_deg: f32,
+    /// Time left to brake after driving.
+    brake_s: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
@@ -80,6 +86,7 @@ impl Controller {
             free_trim_fraction: FREE_TRIM_FRACTION,
             drive_mps: 0.0,
             drive_lean_deg: 0.0,
+            brake_s: 0.0,
             integral: 0.0,
             elapsed_s: 0.0,
             calm_s: 0.0,
@@ -89,6 +96,7 @@ impl Controller {
     pub fn reset(&mut self) {
         self.drive_mps = 0.0;
         self.drive_lean_deg = 0.0;
+        self.brake_s = 0.0;
         self.integral = 0.0;
         self.elapsed_s = 0.0;
         self.calm_s = 0.0;
@@ -106,12 +114,20 @@ impl Controller {
         let g = self.gains;
         self.elapsed_s += dt;
         let driving = self.drive_mps != 0.0;
-        if driving || rate_dps.abs() > PUSH_RATE_DPS {
+        if driving {
+            self.brake_s = BRAKE_TIME_S;
+        } else if wheel_speed_mps.abs() < BRAKED_SPEED_MPS {
+            self.brake_s = 0.0;
+        } else {
+            self.brake_s = (self.brake_s - dt).max(0.0);
+        }
+        let braking = !driving && self.brake_s > 0.0;
+        if driving || braking || rate_dps.abs() > PUSH_RATE_DPS {
             self.calm_s = 0.0;
         } else {
             self.calm_s += dt;
         }
-        let learning = if driving {
+        let learning = if driving || braking {
             0.0
         } else if self.hold_position || self.elapsed_s < SETTLE_IN_S {
             g.ki
@@ -125,7 +141,12 @@ impl Controller {
         };
         self.trim_deg =
             (self.trim_deg - learning * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
-        self.drive_lean_deg = if driving {
+        // Braking starts from scratch rather than unwinding lean that was still
+        // pushing the way the robot is rolling.
+        if braking && self.drive_lean_deg * wheel_speed_mps > 0.0 {
+            self.drive_lean_deg = 0.0;
+        }
+        self.drive_lean_deg = if driving || braking {
             (self.drive_lean_deg + DRIVE_KI * (self.drive_mps - wheel_speed_mps) * dt)
                 .clamp(-MAX_DRIVE_LEAN_DEG, MAX_DRIVE_LEAN_DEG)
         } else {
@@ -233,11 +254,17 @@ mod tests {
             c.update(0.0, 0.0, 0.0, 0.0, 0.005);
         }
         assert!(c.drive_lean_deg > 0.8, "{}", c.drive_lean_deg);
+        // Released while still rolling: it leans back against the motion.
         c.drive_mps = 0.0;
+        for _ in 0..100 {
+            c.update(0.0, 0.0, 0.15, 0.0, 0.005);
+        }
+        assert!(c.drive_lean_deg < -0.4, "{}", c.drive_lean_deg);
+        // Stopped.
         for _ in 0..300 {
             c.update(0.0, 0.0, 0.0, 0.0, 0.005);
         }
-        assert!(c.drive_lean_deg < 0.01, "{}", c.drive_lean_deg);
+        assert!(c.drive_lean_deg.abs() < 0.01, "{}", c.drive_lean_deg);
         assert_eq!(c.trim_deg, 0.0);
     }
 

@@ -158,7 +158,9 @@ only about 4 cm during the command: the 0.9 degree lean it asked for did not
 overcome friction and gear slack. While driving, extra lean now builds up at
 6 degrees per metre the robot falls behind, up to 3 degrees, and is released
 within a fraction of a second afterwards. In simulation 3 s at 0.2 m/s covers
-about 0.78 m. Not yet tried on the robot.
+about 0.75 m. On the robot the same move then covered 0.20 m during the command
+but coasted on to 0.67 m (`../data/balance-drive-2.csv`), so the extra lean now
+also brakes after driving, until the wheels are nearly still or for 2 s.
 
 ## Untethered runs (2026-12-04)
 
