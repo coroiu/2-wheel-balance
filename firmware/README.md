@@ -90,6 +90,12 @@ The original flash contents are backed up outside the repo, in
 `~/code/2-wheel-balance-backup/`. Restore with
 `espflash write-bin 0x0 <file>`.
 
+## Direction check (2026-12-04)
+
+Held in the air with speed proportional to tilt, both wheels chased the fall
+both ways, and measured wheel speed followed the target
+(`../data/balance-direction-check-air.csv`).
+
 ## Not yet verified on the robot
 
 - Motor friction under load and all controller gains (simulation only)

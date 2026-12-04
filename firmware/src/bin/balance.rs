@@ -155,7 +155,7 @@ fn main() -> anyhow::Result<()> {
         }
 
         count += 1;
-        if count % 10 == 0 {
+        if count % 4 == 0 {
             let _ = telemetry.try_send(format!(
                 "{state:?},{angle:.2},{rate:.2},{target:.3},{duty:.3},{:.2},{:.3},{:.3},{:.2}",
                 controller.trim_deg,
