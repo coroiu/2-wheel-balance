@@ -26,23 +26,27 @@ jobs:
       - run: node --test
         working-directory: web
 
-  deploy:
+  build:
     needs: test
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Only what the page needs.
+      - run: mkdir _site && cp -r web/index.html web/style.css web/js _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # Separate from the build, so that a failed deployment can be run again.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
     permissions:
-      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/configure-pages@v6
-      # Only what the page needs.
-      - run: mkdir _site && cp -r web/index.html web/style.css web/js _site/
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: _site
       - id: deployment
         uses: actions/deploy-pages@v5
