@@ -66,6 +66,9 @@ pub struct Controller {
     pub free_trim_fraction: f32,
     /// Degrees of extra lean per metre that driving falls behind.
     pub drive_ki: f32,
+    /// Set while turning, which unsettles the robot like driving does: it is
+    /// held to `drive_mps` and braked afterwards in the same way.
+    pub turning: bool,
     /// Wheel speed to settle at: zero to stand still.
     pub drive_mps: f32,
     /// Extra lean built up while driving and braking.
@@ -87,6 +90,7 @@ impl Controller {
             hold_position: false,
             free_trim_fraction: FREE_TRIM_FRACTION,
             drive_ki: DRIVE_KI,
+            turning: false,
             drive_mps: 0.0,
             drive_lean_deg: 0.0,
             brake_s: 0.0,
@@ -97,6 +101,7 @@ impl Controller {
     }
 
     pub fn reset(&mut self) {
+        self.turning = false;
         self.drive_mps = 0.0;
         self.drive_lean_deg = 0.0;
         self.brake_s = 0.0;
@@ -116,7 +121,7 @@ impl Controller {
     ) -> f32 {
         let g = self.gains;
         self.elapsed_s += dt;
-        let driving = self.drive_mps != 0.0;
+        let driving = self.turning || self.drive_mps != 0.0;
         if driving {
             self.brake_s = BRAKE_TIME_S;
         } else if wheel_speed_mps.abs() < BRAKED_SPEED_MPS {
@@ -247,6 +252,18 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turning_holds_the_robot_in_place() {
+        let mut c = Controller::new(INITIAL_GAINS, 0.0);
+        c.turning = true;
+        // Rolling forward during a turn: lean back against it.
+        for _ in 0..100 {
+            c.update(0.0, 0.0, 0.1, 0.0, 0.005);
+        }
+        assert!(c.drive_lean_deg < -0.5, "{}", c.drive_lean_deg);
+        assert_eq!(c.trim_deg, 0.0);
+    }
 
     #[test]
     fn driving_leans_further_while_stalled_and_lets_go_after() {

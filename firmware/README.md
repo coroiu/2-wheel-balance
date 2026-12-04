@@ -166,7 +166,9 @@ move backward only reached -0.05 m/s (`../data/balance-drive-4.csv`), so the
 extra lean now builds twice as fast (12 degrees per metre, `drivegain`), which
 reached -0.12 m/s (`../data/balance-drive-5.csv`). A 1 s turn at 0.08 m/s moved
 the wheels only 0.019 m apart and back (`../data/balance-turn-1.csv`), so a
-turn that falls short is now pushed harder (`turngain`).
+turn that falls short is now pushed harder (`turngain`). That turned the robot,
+which then rolled forward 0.6 m (`../data/balance-turn-2.csv`), so turning now
+holds the speed and brakes afterwards like driving does.
 
 ## Untethered runs (2026-12-04)
 

@@ -301,6 +301,7 @@ fn main() -> anyhow::Result<()> {
         board.led.show(status)?;
         let (target, duties) = if state == State::Running {
             controller.drive_mps = drive.speed_mps;
+            controller.turning = drive.turn_mps != 0.0;
             let target =
                 controller.update(angle, rate, odometry.speed_mps, odometry.position_m, dt);
             let turn = drive.boosted_turn(turning.speed_mps, dt);
