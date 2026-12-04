@@ -168,7 +168,13 @@ reached -0.12 m/s (`../data/balance-drive-5.csv`). A 1 s turn at 0.08 m/s moved
 the wheels only 0.019 m apart and back (`../data/balance-turn-1.csv`), so a
 turn that falls short is now pushed harder (`turngain`). That turned the robot,
 which then rolled forward 0.6 m (`../data/balance-turn-2.csv`), so turning now
-holds the speed and brakes afterwards like driving does.
+holds the speed and brakes afterwards like driving does. It still crept on after
+braking (`../data/balance-turn-3.csv`, about 0.6 m) while the balance point was
+relearned; relearning about three times faster cut that to 0.44 m
+(`../data/balance-turn-4.csv`). That rate is now the default, and once
+undisturbed the robot also leans gently back toward where it came to rest
+(2 degrees per metre). Pushes still leave it where it ends up. Not yet tried on
+the robot.
 
 ## Untethered runs (2026-12-04)
 

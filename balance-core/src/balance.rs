@@ -31,7 +31,11 @@ pub const INITIAL_GAINS: Gains = Gains {
 };
 
 pub const MAX_SPEED_MPS: f32 = 2.0;
-pub const FREE_TRIM_FRACTION: f32 = 0.3;
+pub const FREE_TRIM_FRACTION: f32 = 1.0;
+/// Degrees of lean per metre back toward where it came to rest, when not holding
+/// position. Counters creeping while the balance point is still being relearned.
+const STAY_KX: f32 = 2.0;
+const MAX_STAY_LEAN_DEG: f32 = 1.5;
 const MAX_TRIM_DEG: f32 = 10.0;
 /// Without position holding, the balance point is learned at the full rate only
 /// for this long after engaging.
@@ -75,6 +79,9 @@ pub struct Controller {
     drive_lean_deg: f32,
     /// Time left to brake after driving.
     brake_s: f32,
+    was_maneuvering: bool,
+    /// How far it has rolled since it was last disturbed.
+    strayed_m: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
@@ -94,6 +101,8 @@ impl Controller {
             drive_mps: 0.0,
             drive_lean_deg: 0.0,
             brake_s: 0.0,
+            was_maneuvering: false,
+            strayed_m: 0.0,
             integral: 0.0,
             elapsed_s: 0.0,
             calm_s: 0.0,
@@ -105,6 +114,8 @@ impl Controller {
         self.drive_mps = 0.0;
         self.drive_lean_deg = 0.0;
         self.brake_s = 0.0;
+        self.was_maneuvering = false;
+        self.strayed_m = 0.0;
         self.integral = 0.0;
         self.elapsed_s = 0.0;
         self.calm_s = 0.0;
@@ -130,7 +141,12 @@ impl Controller {
             self.brake_s = (self.brake_s - dt).max(0.0);
         }
         let braking = !driving && self.brake_s > 0.0;
-        if driving || braking || rate_dps.abs() > PUSH_RATE_DPS {
+        // Once a drive or turn has been braked, it counts as undisturbed at once.
+        let just_braked = self.was_maneuvering && !driving && !braking;
+        self.was_maneuvering = driving || braking;
+        if just_braked {
+            self.calm_s = PUSH_PAUSE_S;
+        } else if driving || braking || rate_dps.abs() > PUSH_RATE_DPS {
             self.calm_s = 0.0;
         } else {
             self.calm_s += dt;
@@ -162,7 +178,14 @@ impl Controller {
         };
         let lean = (-g.kv * (wheel_speed_mps - self.drive_mps) - g.kx * position_m)
             .clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
-        let error = angle_deg - (self.trim_deg + lean + self.drive_lean_deg);
+        let disturbed = driving || braking || self.calm_s < PUSH_PAUSE_S;
+        self.strayed_m = if disturbed || self.hold_position {
+            0.0
+        } else {
+            self.strayed_m + wheel_speed_mps * dt
+        };
+        let stay = (-STAY_KX * self.strayed_m).clamp(-MAX_STAY_LEAN_DEG, MAX_STAY_LEAN_DEG);
+        let error = angle_deg - (self.trim_deg + lean + self.drive_lean_deg + stay);
         self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);
         (g.kp * error + g.kd * rate_dps + self.integral).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS)
     }
@@ -252,6 +275,20 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembers_where_it_stopped_until_pushed() {
+        let mut c = Controller::new(INITIAL_GAINS, 0.0);
+        for _ in 0..1000 {
+            c.update(0.0, 0.0, 0.0, 0.0, 0.005);
+        }
+        for _ in 0..200 {
+            c.update(0.0, 0.0, 0.1, 0.0, 0.005);
+        }
+        assert!((c.strayed_m - 0.1).abs() < 1e-3, "{}", c.strayed_m);
+        c.update(0.0, 100.0, 0.5, 0.0, 0.005);
+        assert_eq!(c.strayed_m, 0.0);
+    }
 
     #[test]
     fn turning_holds_the_robot_in_place() {
