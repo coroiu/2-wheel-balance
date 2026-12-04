@@ -25,8 +25,29 @@ going back over USB afterwards. The protocol is described in `src/net.rs`.
 - If the connected client armed the robot, it stops when the connection closes
   or is silent for 2 s. Just watching does not affect a button session.
 - Updates are refused while the motors run.
-- A new image that cannot get online within 60 s is rolled back.
+- A new image that cannot get online within 60 s is rolled back. It is confirmed
+  8 s after getting online, so that a crash soon after Bluetooth starts also
+  rolls it back. Another update is refused until then.
 - The token travels unencrypted: trusted networks only.
+
+## Bluetooth
+
+`balance` also offers the Nordic UART Service as `danky`, for the web remote;
+the protocol is in `../web/README.md`, and `src/ble.rs` implements it. It needs
+only `ROBOT_TOKEN` and no pairing. The token is readable by anyone listening
+within radio range.
+
+- It starts once Wi-Fi is up, or after the first failed attempt to connect.
+- One Bluetooth client at a time, beside one network client. Both feed the same
+  command queue and receive all output, including each other's replies. Either
+  can stop the robot. Losing one stops it only if that connection armed it, even
+  if the other has armed it since. Two clients driving at once take turns line by
+  line.
+- Telemetry is thinned to about 17 rows a second.
+- After a crash, watchdog or brownout reset the next boot has no Bluetooth, so
+  that a fault in it cannot block updates. Reset or power cycle to get it back.
+- A network client is told on connecting: `# ble <state>, free heap ...`.
+- While a Bluetooth client is connected, lost Wi-Fi is retried only every 15 s.
 
 | Program       | Purpose                                                        |
 |---------------|----------------------------------------------------------------|
