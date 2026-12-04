@@ -1,3 +1,4 @@
+pub mod ble;
 pub mod board;
 pub mod console;
 pub mod encoders;

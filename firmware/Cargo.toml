@@ -16,6 +16,7 @@ anyhow = "1"
 balance-core = { path = "../balance-core" }
 log = "0.4"
 esp-idf-svc = "0.54"
+esp32-nimble = "0.14"
 
 [build-dependencies]
 embuild = "0.33.7"

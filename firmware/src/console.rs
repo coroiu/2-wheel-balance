@@ -1,5 +1,5 @@
-//! Commands in and telemetry out, over serial and the network. Each side has
-//! its own thread so the control loop never waits.
+//! Commands in and telemetry out, over serial, the network and Bluetooth. Each
+//! side has its own thread so the control loop never waits.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -50,6 +50,8 @@ pub fn telemetry() -> anyhow::Result<SyncSender<String>> {
         .stack_size(4096)
         .spawn(move || {
             for line in receiver {
+                // First, as it never waits for its link.
+                crate::ble::publish(&line);
                 let mut out = std::io::stdout();
                 let _ = writeln!(out, "{line}");
                 let _ = out.flush();
