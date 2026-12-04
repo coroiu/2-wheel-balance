@@ -1,7 +1,7 @@
 //! Commands in and telemetry out, over serial, the network and Bluetooth. Each
 //! side has its own thread so the control loop never waits.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -58,8 +58,13 @@ pub fn telemetry() -> anyhow::Result<SyncSender<String>> {
                 if let Ok(mut client) = NETWORK_CLIENT.lock() {
                     if let Some(stream) = client.as_mut() {
                         let mut writer: &TcpStream = stream;
-                        if writer.write_all(format!("{line}\n").as_bytes()).is_err() {
-                            *client = None;
+                        if let Err(error) = writer.write_all(format!("{line}\n").as_bytes()) {
+                            // A slow link, common while Bluetooth shares the
+                            // radio, only costs this line.
+                            if !matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+                            {
+                                *client = None;
+                            }
                         }
                     }
                 }
