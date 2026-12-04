@@ -45,7 +45,7 @@ const PUSH_PAUSE_S: f32 = 1.5;
 
 /// Extra lean per metre that driving falls behind. The lean from `kv` alone is
 /// too small at low speeds to overcome friction and slack in the gears.
-const DRIVE_KI: f32 = 6.0;
+pub const DRIVE_KI: f32 = 12.0;
 const MAX_DRIVE_LEAN_DEG: f32 = 3.0;
 /// After driving, the extra lean keeps working to stop until the wheels are this
 /// slow, for at most `BRAKE_TIME_S`. Without it the robot coasts a long way.
@@ -64,6 +64,8 @@ pub struct Controller {
     pub hold_position: bool,
     /// Fraction of `ki` used once settled, without position holding.
     pub free_trim_fraction: f32,
+    /// Degrees of extra lean per metre that driving falls behind.
+    pub drive_ki: f32,
     /// Wheel speed to settle at: zero to stand still.
     pub drive_mps: f32,
     /// Extra lean built up while driving and braking.
@@ -84,6 +86,7 @@ impl Controller {
             trim_deg,
             hold_position: false,
             free_trim_fraction: FREE_TRIM_FRACTION,
+            drive_ki: DRIVE_KI,
             drive_mps: 0.0,
             drive_lean_deg: 0.0,
             brake_s: 0.0,
@@ -147,7 +150,7 @@ impl Controller {
             self.drive_lean_deg = 0.0;
         }
         self.drive_lean_deg = if driving || braking {
-            (self.drive_lean_deg + DRIVE_KI * (self.drive_mps - wheel_speed_mps) * dt)
+            (self.drive_lean_deg + self.drive_ki * (self.drive_mps - wheel_speed_mps) * dt)
                 .clamp(-MAX_DRIVE_LEAN_DEG, MAX_DRIVE_LEAN_DEG)
         } else {
             self.drive_lean_deg * DRIVE_LEAN_RELEASE_S / (DRIVE_LEAN_RELEASE_S + dt)
@@ -253,7 +256,7 @@ mod tests {
         for _ in 0..200 {
             c.update(0.0, 0.0, 0.0, 0.0, 0.005);
         }
-        assert!(c.drive_lean_deg > 0.8, "{}", c.drive_lean_deg);
+        assert!(c.drive_lean_deg > 1.6, "{}", c.drive_lean_deg);
         // Released while still rolling: it leans back against the motion.
         c.drive_mps = 0.0;
         for _ in 0..100 {
