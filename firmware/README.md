@@ -102,8 +102,8 @@ With the simulation gains, starting trim 0.5 and duty capped at 0.6, telemetry
 shows two runs of 24 s and 29 s (`../data/balance-floor-1.csv`). The first
 ended at the travel limit after drifting back while the trim adapted; the second
 ended when the two-minute session expired. Trim settled near 4.5 degrees, tilt
-stayed within about 1 degree of it, and duty stayed under 0.25. How much the
-cable or hands helped has not been confirmed.
+stayed within about 1 degree of it, and duty stayed under 0.25. The user confirmed
+it balanced by itself. The stiff USB cable nudges it back and forth.
 
 ## Not yet verified on the robot
 
