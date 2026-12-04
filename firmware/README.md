@@ -160,7 +160,21 @@ overcome friction and gear slack. While driving, extra lean now builds up at
 within a fraction of a second afterwards. In simulation 3 s at 0.2 m/s covers
 about 0.75 m. On the robot the same move then covered 0.20 m during the command
 but coasted on to 0.67 m (`../data/balance-drive-2.csv`), so the extra lean now
-also brakes after driving, until the wheels are nearly still or for 2 s.
+also brakes after driving, until the wheels are nearly still or for 2 s. With
+that it covered 0.16 m during the command and 0.42 m by the end, but the same
+move backward only reached -0.05 m/s (`../data/balance-drive-4.csv`), so the
+extra lean now builds twice as fast (12 degrees per metre, `drivegain`), which
+reached -0.12 m/s (`../data/balance-drive-5.csv`). A 1 s turn at 0.08 m/s moved
+the wheels only 0.019 m apart and back (`../data/balance-turn-1.csv`), so a
+turn that falls short is now pushed harder (`turngain`). That turned the robot,
+which then rolled forward 0.6 m (`../data/balance-turn-2.csv`), so turning now
+holds the speed and brakes afterwards like driving does. It still crept on after
+braking (`../data/balance-turn-3.csv`, about 0.6 m) while the balance point was
+relearned; relearning about three times faster cut that to 0.44 m
+(`../data/balance-turn-4.csv`). That rate is now the default, and once
+undisturbed the robot also leans gently back toward where it came to rest
+(2 degrees per metre). Pushes still leave it where it ends up. Not yet tried on
+the robot.
 
 ## Untethered runs (2026-12-04)
 

@@ -390,6 +390,21 @@ fn drives_about_as_far_as_asked_and_stops() {
                 "drive {speed_mps}: covered {:.2} m, speed {:.3}",
                 o.driven_m, o.speed
             );
+            // With the balance point half a degree wrong.
+            for off in [-0.5, 0.5] {
+                let mut c = Controller::new(INITIAL_GAINS, -3.5 + off);
+                c.free_trim_fraction = FREE_TRIM_FRACTION;
+                let request = DriveRequest {
+                    from_s: 15.0,
+                    until_s: 18.0,
+                    speed_mps,
+                };
+                let w = simulate(c, plant, -3.5, 30.0, None, Some(request));
+                println!(
+                    "drive {speed_mps} trim off {off}: covered {:.2} m, speed {:.3}",
+                    w.driven_m, w.speed
+                );
+            }
             // Three seconds at 0.2 m/s, plus easing in and any leftover drift.
             let covered = o.driven_m * speed_mps.signum();
             assert!(covered > 0.3 && covered < 1.1, "covered {covered}");

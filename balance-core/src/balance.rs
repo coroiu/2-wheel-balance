@@ -31,7 +31,11 @@ pub const INITIAL_GAINS: Gains = Gains {
 };
 
 pub const MAX_SPEED_MPS: f32 = 2.0;
-pub const FREE_TRIM_FRACTION: f32 = 0.3;
+pub const FREE_TRIM_FRACTION: f32 = 1.0;
+/// Degrees of lean per metre back toward where it came to rest, when not holding
+/// position. Counters creeping while the balance point is still being relearned.
+const STAY_KX: f32 = 2.0;
+const MAX_STAY_LEAN_DEG: f32 = 1.5;
 const MAX_TRIM_DEG: f32 = 10.0;
 /// Without position holding, the balance point is learned at the full rate only
 /// for this long after engaging.
@@ -45,7 +49,7 @@ const PUSH_PAUSE_S: f32 = 1.5;
 
 /// Extra lean per metre that driving falls behind. The lean from `kv` alone is
 /// too small at low speeds to overcome friction and slack in the gears.
-const DRIVE_KI: f32 = 6.0;
+pub const DRIVE_KI: f32 = 12.0;
 const MAX_DRIVE_LEAN_DEG: f32 = 3.0;
 /// After driving, the extra lean keeps working to stop until the wheels are this
 /// slow, for at most `BRAKE_TIME_S`. Without it the robot coasts a long way.
@@ -64,12 +68,20 @@ pub struct Controller {
     pub hold_position: bool,
     /// Fraction of `ki` used once settled, without position holding.
     pub free_trim_fraction: f32,
+    /// Degrees of extra lean per metre that driving falls behind.
+    pub drive_ki: f32,
+    /// Set while turning, which unsettles the robot like driving does: it is
+    /// held to `drive_mps` and braked afterwards in the same way.
+    pub turning: bool,
     /// Wheel speed to settle at: zero to stand still.
     pub drive_mps: f32,
     /// Extra lean built up while driving and braking.
     drive_lean_deg: f32,
     /// Time left to brake after driving.
     brake_s: f32,
+    was_maneuvering: bool,
+    /// How far it has rolled since it was last disturbed.
+    strayed_m: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
@@ -84,9 +96,13 @@ impl Controller {
             trim_deg,
             hold_position: false,
             free_trim_fraction: FREE_TRIM_FRACTION,
+            drive_ki: DRIVE_KI,
+            turning: false,
             drive_mps: 0.0,
             drive_lean_deg: 0.0,
             brake_s: 0.0,
+            was_maneuvering: false,
+            strayed_m: 0.0,
             integral: 0.0,
             elapsed_s: 0.0,
             calm_s: 0.0,
@@ -94,9 +110,12 @@ impl Controller {
     }
 
     pub fn reset(&mut self) {
+        self.turning = false;
         self.drive_mps = 0.0;
         self.drive_lean_deg = 0.0;
         self.brake_s = 0.0;
+        self.was_maneuvering = false;
+        self.strayed_m = 0.0;
         self.integral = 0.0;
         self.elapsed_s = 0.0;
         self.calm_s = 0.0;
@@ -113,7 +132,7 @@ impl Controller {
     ) -> f32 {
         let g = self.gains;
         self.elapsed_s += dt;
-        let driving = self.drive_mps != 0.0;
+        let driving = self.turning || self.drive_mps != 0.0;
         if driving {
             self.brake_s = BRAKE_TIME_S;
         } else if wheel_speed_mps.abs() < BRAKED_SPEED_MPS {
@@ -122,7 +141,12 @@ impl Controller {
             self.brake_s = (self.brake_s - dt).max(0.0);
         }
         let braking = !driving && self.brake_s > 0.0;
-        if driving || braking || rate_dps.abs() > PUSH_RATE_DPS {
+        // Once a drive or turn has been braked, it counts as undisturbed at once.
+        let just_braked = self.was_maneuvering && !driving && !braking;
+        self.was_maneuvering = driving || braking;
+        if just_braked {
+            self.calm_s = PUSH_PAUSE_S;
+        } else if driving || braking || rate_dps.abs() > PUSH_RATE_DPS {
             self.calm_s = 0.0;
         } else {
             self.calm_s += dt;
@@ -147,14 +171,21 @@ impl Controller {
             self.drive_lean_deg = 0.0;
         }
         self.drive_lean_deg = if driving || braking {
-            (self.drive_lean_deg + DRIVE_KI * (self.drive_mps - wheel_speed_mps) * dt)
+            (self.drive_lean_deg + self.drive_ki * (self.drive_mps - wheel_speed_mps) * dt)
                 .clamp(-MAX_DRIVE_LEAN_DEG, MAX_DRIVE_LEAN_DEG)
         } else {
             self.drive_lean_deg * DRIVE_LEAN_RELEASE_S / (DRIVE_LEAN_RELEASE_S + dt)
         };
         let lean = (-g.kv * (wheel_speed_mps - self.drive_mps) - g.kx * position_m)
             .clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
-        let error = angle_deg - (self.trim_deg + lean + self.drive_lean_deg);
+        let disturbed = driving || braking || self.calm_s < PUSH_PAUSE_S;
+        self.strayed_m = if disturbed || self.hold_position {
+            0.0
+        } else {
+            self.strayed_m + wheel_speed_mps * dt
+        };
+        let stay = (-STAY_KX * self.strayed_m).clamp(-MAX_STAY_LEAN_DEG, MAX_STAY_LEAN_DEG);
+        let error = angle_deg - (self.trim_deg + lean + self.drive_lean_deg + stay);
         self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);
         (g.kp * error + g.kd * rate_dps + self.integral).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS)
     }
@@ -246,6 +277,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remembers_where_it_stopped_until_pushed() {
+        let mut c = Controller::new(INITIAL_GAINS, 0.0);
+        for _ in 0..1000 {
+            c.update(0.0, 0.0, 0.0, 0.0, 0.005);
+        }
+        for _ in 0..200 {
+            c.update(0.0, 0.0, 0.1, 0.0, 0.005);
+        }
+        assert!((c.strayed_m - 0.1).abs() < 1e-3, "{}", c.strayed_m);
+        c.update(0.0, 100.0, 0.5, 0.0, 0.005);
+        assert_eq!(c.strayed_m, 0.0);
+    }
+
+    #[test]
+    fn turning_holds_the_robot_in_place() {
+        let mut c = Controller::new(INITIAL_GAINS, 0.0);
+        c.turning = true;
+        // Rolling forward during a turn: lean back against it.
+        for _ in 0..100 {
+            c.update(0.0, 0.0, 0.1, 0.0, 0.005);
+        }
+        assert!(c.drive_lean_deg < -0.5, "{}", c.drive_lean_deg);
+        assert_eq!(c.trim_deg, 0.0);
+    }
+
+    #[test]
     fn driving_leans_further_while_stalled_and_lets_go_after() {
         let mut c = Controller::new(INITIAL_GAINS, 0.0);
         c.drive_mps = 0.15;
@@ -253,7 +310,7 @@ mod tests {
         for _ in 0..200 {
             c.update(0.0, 0.0, 0.0, 0.0, 0.005);
         }
-        assert!(c.drive_lean_deg > 0.8, "{}", c.drive_lean_deg);
+        assert!(c.drive_lean_deg > 1.6, "{}", c.drive_lean_deg);
         // Released while still rolling: it leans back against the motion.
         c.drive_mps = 0.0;
         for _ in 0..100 {

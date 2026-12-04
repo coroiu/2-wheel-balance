@@ -5,7 +5,7 @@
 //! `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
 //! `friction <duty> <smoothing>`, `limit <duty>`, `hold on|off` (return after
 //! being pushed; off at startup), `drive <m/s> <turn m/s>` (lapses unless
-//! repeated; turning speeds up the left wheel and slows the right), `version`, `reboot`.
+//! repeated; turning speeds up the left wheel and slows the right), `drivegain <deg/m>`, `turngain <1/s>`, `version`, `reboot`.
 //! The Feather's user button
 //! starts an unlimited session, or stops whatever is armed. The LED colours are
 //! listed in `led::Status`.
@@ -139,6 +139,14 @@ fn main() -> anyhow::Result<()> {
                             kx,
                         }
                     }
+                    None => accepted = false,
+                },
+                Some((&"turngain", rest)) => match parse::<1>(rest) {
+                    Some([gain]) => drive.turn_ki = gain.clamp(0.0, 30.0),
+                    None => accepted = false,
+                },
+                Some((&"drivegain", rest)) => match parse::<1>(rest) {
+                    Some([gain]) => controller.drive_ki = gain.clamp(0.0, 40.0),
                     None => accepted = false,
                 },
                 Some((&"trim", rest)) => match parse::<1>(rest) {
@@ -293,14 +301,16 @@ fn main() -> anyhow::Result<()> {
         board.led.show(status)?;
         let (target, duties) = if state == State::Running {
             controller.drive_mps = drive.speed_mps;
+            controller.turning = drive.turn_mps != 0.0;
             let target =
                 controller.update(angle, rate, odometry.speed_mps, odometry.position_m, dt);
+            let turn = drive.boosted_turn(turning.speed_mps, dt);
             let duties = wheel_duties(
                 &compensation,
                 duty_limit,
                 target,
                 odometry.speed_mps,
-                drive.turn_mps,
+                turn,
                 turning.speed_mps,
             );
             (target, duties)
