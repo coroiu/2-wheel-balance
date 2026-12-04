@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#101418">
+  <title>Balance robot remote</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span id="connection" class="badge off">Disconnected</span>
+    <input id="token" type="password" placeholder="Robot token" aria-label="Robot token" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="connect" type="button">Connect</button>
+    <button id="demo" type="button">Demo</button>
+    <button id="disconnect" type="button" hidden>Disconnect</button>
+    <span class="spacer"></span>
+    <button id="fullscreen" type="button">Full screen</button>
+  </header>
+
+  <p id="notice" role="alert" hidden></p>
+
+  <main>
+    <section aria-label="Robot">
+      <div id="state" class="state unknown">No data</div>
+      <div class="tilt">
+        <svg viewBox="-50 -52 100 62" aria-hidden="true">
+          <line class="ground" x1="-45" y1="6" x2="45" y2="6"/>
+          <line id="balance-mark" class="mark" x1="0" y1="-42" x2="0" y2="-50"/>
+          <g id="body">
+            <line x1="0" y1="0" x2="0" y2="-40"/>
+            <circle cx="0" cy="0" r="6"/>
+          </g>
+        </svg>
+        <dl>
+          <dt>Tilt</dt><dd id="angle">-</dd>
+          <dt>Speed</dt><dd id="speed">-</dd>
+        </dl>
+      </div>
+      <dl>
+        <dt>Balance point</dt><dd id="trim">-</dd>
+        <dt>Driving</dt><dd id="driving">-</dd>
+        <dt>Position</dt><dd id="position">-</dd>
+        <dt>Duty</dt><dd id="duty">-</dd>
+        <dt>Longest loop</dt><dd id="max-dt">-</dd>
+        <dt>Position hold</dt><dd id="hold-state">-</dd>
+      </dl>
+    </section>
+
+    <section aria-label="Gamepad">
+      <div id="pad-name" class="small">No gamepad. Press a button on it.</div>
+      <div id="drive-state" class="drive-state">Hold RB to drive</div>
+      <code id="preview">-</code>
+      <div class="limits">
+        <label>Max speed <output id="max-speed-value"></output>
+          <input id="max-speed" type="range" min="0.05" max="0.4" step="0.01">
+        </label>
+        <label>Max turn <output id="max-turn-value"></output>
+          <input id="max-turn" type="range" min="0.02" max="0.2" step="0.01">
+        </label>
+      </div>
+      <div class="sticks">
+        <div class="stick"><i id="left-dot"></i></div>
+        <div class="stick"><i id="right-dot"></i></div>
+      </div>
+      <div id="axes" class="small mono"></div>
+      <div id="buttons"></div>
+      <label id="nonstandard-label" class="check" hidden>
+        <input id="nonstandard" type="checkbox">
+        Allow driving with this non-standard mapping (check the live view first)
+      </label>
+      <p class="small">Left stick up/down: drive. Right stick left/right: turn. Hold RB to drive. A: arm. B: stop. Y: position hold.</p>
+    </section>
+
+    <section aria-label="Messages">
+      <ol id="messages"></ol>
+    </section>
+  </main>
+
+  <footer>
+    <button id="arm" type="button">Arm <small>A</small></button>
+    <button id="stop" type="button">STOP <small>B</small></button>
+    <button id="hold" type="button">Hold <small>Y</small></button>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
