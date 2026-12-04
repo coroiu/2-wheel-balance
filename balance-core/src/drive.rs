@@ -3,13 +3,15 @@
 
 use crate::motor::{speed_duty, Compensation};
 
-pub const MAX_DRIVE_MPS: f32 = 0.4;
+/// The wheels manage about 2.2 m/s unloaded, and balancing needs the rest. In
+/// simulation 1.5 m/s fell on the weakest motors; 1.3 did not.
+pub const MAX_DRIVE_MPS: f32 = 1.3;
 /// Speed added to one wheel and taken from the other.
-pub const MAX_TURN_MPS: f32 = 0.2;
+pub const MAX_TURN_MPS: f32 = 0.4;
 /// A request lapses unless repeated within this.
 pub const REQUEST_LIFETIME_S: f32 = 0.4;
-const DRIVE_SLEW_MPS2: f32 = 0.5;
-const TURN_SLEW_MPS2: f32 = 1.0;
+const DRIVE_SLEW_MPS2: f32 = 1.5;
+const TURN_SLEW_MPS2: f32 = 2.0;
 /// Extra turn per second for each m/s the wheels fall short. Turning has to
 /// overcome gear slack and tyre scrub, which the plain command does not.
 pub const TURN_KI: f32 = 5.0;
@@ -131,7 +133,7 @@ mod tests {
         let mut d = Drive::default();
         d.request(5.0, -5.0);
         run(&mut d, 0.1);
-        assert!((d.speed_mps - 0.05).abs() < 1e-3, "{}", d.speed_mps);
+        assert!((d.speed_mps - 0.15).abs() < 1e-3, "{}", d.speed_mps);
         for _ in 0..20 {
             d.request(5.0, -5.0);
             run(&mut d, 0.1);
@@ -139,7 +141,7 @@ mod tests {
         assert_eq!(d.speed_mps, MAX_DRIVE_MPS);
         assert_eq!(d.turn_mps, -MAX_TURN_MPS);
         // No more requests.
-        run(&mut d, 1.5);
+        run(&mut d, 2.0);
         assert!(!d.is_active());
     }
 

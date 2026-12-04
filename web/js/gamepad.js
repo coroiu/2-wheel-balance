@@ -10,11 +10,11 @@ export const BUTTON_NAMES = [
   'Up', 'Down', 'Left', 'Right', 'Home',
 ];
 
-export const DEFAULTS = { deadzone: 0.12, maxSpeed: 0.15, maxTurn: 0.08 };
+export const DEFAULTS = { deadzone: 0.12, maxSpeed: 0.5, maxTurn: 0.15 };
 /** Triggers rest close to zero, so they need less dead zone than a stick. */
 export const TRIGGER_DEADZONE = 0.05;
 
-export const DRIVE_INTERVAL_MS = 100;
+export const DRIVE_INTERVAL_MS = 50;
 
 /** The pad to use: the first with the standard mapping, else the first. */
 export function choosePad(pads) {

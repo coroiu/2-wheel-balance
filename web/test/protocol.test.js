@@ -40,8 +40,8 @@ test('chunks lines with their newline', () => {
 
 test('formats drive lines within the limits and one default write', () => {
   assert.equal(driveLine(0.15, -0.05), 'drive 0.150 -0.050');
-  assert.equal(driveLine(5, -5), 'drive 0.400 -0.200');
-  assert.equal(driveLine(-5, -5), 'drive -0.400 -0.200');
+  assert.equal(driveLine(5, -5), 'drive 1.300 -0.400');
+  assert.equal(driveLine(-5, -5), 'drive -1.300 -0.400');
   assert.equal(driveLine(0, -0.0001), 'drive 0 0');
   assert.equal(driveLine(NaN, Infinity), 'drive 0 0');
   assert.equal(driveLine(-0.0001, 0.1), 'drive 0.000 0.100');

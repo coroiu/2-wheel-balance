@@ -53,10 +53,13 @@ export async function openBle({ onData, onDisconnect }) {
       }),
     ]);
     if (closed) throw new Error('connection lost while connecting');
-    // Writing with a response gives back pressure, so nothing piles up unseen.
+    // Writing with a response gives back pressure, so nothing piles up unseen,
+    // but waits a round trip. Drive requests are replaced within moments, so
+    // they go without.
     const withResponse = write.properties.write;
+    const withoutResponse = write.properties.writeWithoutResponse;
     return {
-      write: (bytes) => (withResponse
+      write: (bytes, { urgent = false } = {}) => (withResponse && !(urgent && withoutResponse)
         ? write.writeValueWithResponse(bytes)
         : write.writeValueWithoutResponse(bytes)),
       close,

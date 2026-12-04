@@ -25,7 +25,8 @@ gamepad view works without any connection.
 | B                  | STOP         | `stop`                                    |
 | Y                  | Hold         | toggle position hold                      |
 
-Maximum speed starts at 0.15 m/s on every visit, turning at 0.08 m/s. The stick
+Maximum speed starts at 0.5 m/s on every visit (up to 1.3), turning at
+0.15 m/s (up to 0.4). The stick
 dead zone is 0.12, the trigger dead zone 0.05. Press a button on the gamepad to
 make the browser show it, and check the live view against this table: indices are
 those of the standard mapping (A 0, B 1, Y 3, left trigger 6, right trigger 7;
@@ -93,11 +94,12 @@ its buffer on every new connection.
 | `hold on`, `hold off`    | return to position after pushes; off at startup      |
 | `drive <speed> <turn>`   | m/s; no reply                                        |
 
-`drive`: speed is positive forward (limit 0.4), turn positive to the right
-(limit 0.2). Values have three decimals, except that zero is sent as
-`drive 0 0`; the longest line, `drive -0.400 -0.200\n`, is 20 bytes. It is sent
-every 100 ms while a trigger is pressed or the stick is turned, then
-`drive 0 0` once. The robot lapses a request after 0.4 s.
+`drive`: speed is positive forward (limit 1.3), turn positive to the right
+(limit 0.4). Values have three decimals, except that zero is sent as
+`drive 0 0`; the longest line, `drive -1.300 -0.400\n`, is 20 bytes. It is sent
+every 50 ms while a trigger is pressed or the stick is turned, then
+`drive 0 0` once, without a write response except for that zero. The robot
+lapses a request after 0.4 s.
 
 ### Required of the robot
 

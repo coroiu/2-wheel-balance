@@ -50,7 +50,7 @@ export class RobotLink {
     }
     this.transport = transport;
     this.queue = new SendQueue({
-      write: (bytes) => transport.write(bytes),
+      write: (bytes, options) => transport.write(bytes, options),
       chunkSize: () => this.chunkSize,
       onFatal: (error) => this.finish(`write failed: ${error.message}`),
     });

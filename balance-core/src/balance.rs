@@ -55,6 +55,9 @@ const MAX_DRIVE_LEAN_DEG: f32 = 3.0;
 /// slow, for at most `BRAKE_TIME_S`. Without it the robot coasts a long way.
 const BRAKED_SPEED_MPS: f32 = 0.03;
 const BRAKE_TIME_S: f32 = 2.0;
+/// While driving or braking, the lean from `kv` treats the speed as at most this
+/// far off. A bigger lean than the wheels can chase tips the robot over.
+const MAX_DRIVE_ERROR_MPS: f32 = 0.4;
 /// How fast that extra lean goes away after driving.
 const DRIVE_LEAN_RELEASE_S: f32 = 0.2;
 
@@ -176,8 +179,11 @@ impl Controller {
         } else {
             self.drive_lean_deg * DRIVE_LEAN_RELEASE_S / (DRIVE_LEAN_RELEASE_S + dt)
         };
-        let lean = (-g.kv * (wheel_speed_mps - self.drive_mps) - g.kx * position_m)
-            .clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
+        let mut speed_error = wheel_speed_mps - self.drive_mps;
+        if driving || braking {
+            speed_error = speed_error.clamp(-MAX_DRIVE_ERROR_MPS, MAX_DRIVE_ERROR_MPS);
+        }
+        let lean = (-g.kv * speed_error - g.kx * position_m).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
         let disturbed = driving || braking || self.calm_s < PUSH_PAUSE_S;
         self.strayed_m = if disturbed || self.hold_position {
             0.0

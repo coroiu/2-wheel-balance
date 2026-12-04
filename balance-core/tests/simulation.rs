@@ -425,3 +425,34 @@ fn fitted_plants_for_driving() -> Vec<Plant> {
         })
         .collect()
 }
+
+/// Fast drives on plants with less top speed than measured with the wheels in
+/// the air, as under load or on a flat battery.
+#[test]
+fn fast_drives_stay_upright_and_stop() {
+    for speed_mps in [0.5, 1.0, 1.3, -1.3] {
+        for top_speed in [1.8, 2.1, 2.4] {
+            for plant in fitted_plants_for_driving() {
+                let plant = Plant { top_speed, ..plant };
+                let drive = |seconds| {
+                    let request = DriveRequest {
+                        from_s: 10.0,
+                        until_s: 13.0,
+                        speed_mps,
+                    };
+                    let controller = Controller::new(INITIAL_GAINS, -3.5);
+                    simulate(controller, &plant, -3.5, seconds, None, Some(request))
+                };
+                let (end, later) = (drive(13.0), drive(20.0));
+                let reached = end.speed / speed_mps;
+                let stopping = (later.driven_m - end.driven_m).abs();
+                println!(
+                    "fast {speed_mps} top {top_speed} l {}: reached {reached:.2}, stopping {stopping:.2} m",
+                    plant.pendulum_m
+                );
+                assert!(reached > 0.6, "reached {reached}");
+                assert!(stopping < 2.0, "stopping {stopping}");
+            }
+        }
+    }
+}

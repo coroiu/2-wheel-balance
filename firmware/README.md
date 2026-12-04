@@ -165,9 +165,13 @@ updates and 4 restarts ran without a fault.
 
 ## Driving
 
-`drive <speed> <turn>` in m/s, limited to 0.4 and 0.2 (`balance-core/src/drive.rs`).
+`drive <speed> <turn>` in m/s, limited to 1.3 and 0.4 (`balance-core/src/drive.rs`).
 A request lapses after 0.4 s, so a lost connection leaves the robot balancing.
-Speed changes are eased in at 0.5 m/s². Turning adds to the left wheel and takes
+Speed changes are eased in at 1.5 m/s² (0.5 at first, which felt like lag).
+While driving, the lean asked for counts the speed as at most 0.4 m/s off, so
+that high requests do not tip it over. In simulation drives up to 1.3 m/s stay
+upright on motors with 1.8-2.4 m/s top speed; 1.5 fell on the weakest. Not yet
+tried above 0.15 m/s on the robot. Turning adds to the left wheel and takes
 from the right, using only the duty that balancing leaves. While driving, the
 balance point is not learned and the travel limit does not apply. A balance
 point error of e degrees shows up as a speed error of about e/6 m/s.

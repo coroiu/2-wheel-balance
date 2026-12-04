@@ -119,7 +119,8 @@ export class SendQueue {
     let item;
     while (!this.closed && (item = this.take())) {
       try {
-        await this.send(item.line);
+        // A zero ends motion and must arrive.
+        await this.send(item.line, { urgent: item.kind === 'drive' && item.line !== 'drive 0 0' });
         this.failures = 0;
         this.onSent(item.line, item.kind);
       } catch (error) {
@@ -140,25 +141,25 @@ export class SendQueue {
     this.settle();
   }
 
-  async send(line) {
+  async send(line, options) {
     const chunks = chunkLine(line, this.chunkSize());
     // Terminate any leftover so it cannot merge with this line.
     if (this.dirty) chunks.unshift(new Uint8Array([10]));
     for (const chunk of chunks) {
       if (this.closed) return;
-      await this.writeWithTimeout(chunk);
+      await this.writeWithTimeout(chunk, options);
       this.dirty = false;
     }
   }
 
-  writeWithTimeout(chunk) {
+  writeWithTimeout(chunk, options) {
     let timer;
     const expired = new Promise((_, reject) => {
       timer = setTimeout(() => {
         reject(Object.assign(new Error('write timed out'), { timedOut: true }));
       }, this.timeout);
     });
-    return Promise.race([Promise.resolve().then(() => this.write(chunk)), expired])
+    return Promise.race([Promise.resolve().then(() => this.write(chunk, options)), expired])
       .finally(() => clearTimeout(timer));
   }
 }

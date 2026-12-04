@@ -29,12 +29,12 @@ test('dead zone starts from zero and reaches full scale', () => {
 
 test('triggers drive, the left stick turns, with limits', () => {
   const full = padCommand(sample({ rt: 1, axes: [1, 1, 1, 1] }));
-  close(full.speed, 0.15);
-  close(full.turn, 0.08);
+  close(full.speed, 0.5);
+  close(full.turn, 0.15);
   const back = padCommand(sample({ lt: 1, axes: [-1, 0, 0, 0] }), { maxSpeed: 9, maxTurn: 9 });
-  close(back.speed, -0.4);
-  close(back.turn, -0.2);
-  close(padCommand(sample({ rt: 0.525 })).speed, 0.075);
+  close(back.speed, -1.3);
+  close(back.turn, -0.4);
+  close(padCommand(sample({ rt: 0.525 })).speed, 0.25);
   assert.deepEqual(padCommand(sample({ rt: 1, lt: 1 })), { speed: 0, turn: 0 });
   // Resting noise, the vertical stick and the right stick do nothing.
   const idle = sample({ rt: 0.04, axes: [0.05, -1, 1, 1] });
@@ -65,8 +65,8 @@ test('buttons held when the pad appears do nothing, except stop', () => {
 test('drive is requested only while a trigger or the stick asks for it', () => {
   const mapper = new GamepadMapper();
   assert.equal(mapper.update(sample()).drive, null);
-  close(mapper.update(sample({ rt: 1 })).drive.speed, 0.15);
-  close(mapper.update(sample({ axes: [1, 0, 0, 0] })).drive.turn, 0.08);
+  close(mapper.update(sample({ rt: 1 })).drive.speed, 0.5);
+  close(mapper.update(sample({ axes: [1, 0, 0, 0] })).drive.turn, 0.15);
   assert.equal(mapper.update(sample()).drive, null);
 });
 
@@ -108,10 +108,10 @@ test('drive lines repeat at 10 Hz and end with one zero', () => {
   const drive = { speed: 0.1, turn: 0 };
   const sent = [];
   for (let now = 0; now <= 1000; now += 20) {
-    const line = repeater.update(now, now < 500 ? drive : null);
+    const line = repeater.update(now, now < 250 ? drive : null);
     if (line) sent.push([now, line]);
   }
-  assert.deepEqual(sent.map(([now]) => now), [0, 100, 200, 300, 400, 500]);
+  assert.deepEqual(sent.map(([now]) => now), [0, 60, 120, 180, 240, 260]);
   assert.equal(sent.at(-1)[1], 'drive 0 0');
   assert.equal(sent[0][1], 'drive 0.100 0.000');
 });

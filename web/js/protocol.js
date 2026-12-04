@@ -11,8 +11,8 @@ export const MAX_LINE = 512;
 export const PING_INTERVAL_MS = 500;
 
 /** Limits enforced by the robot (balance-core/src/drive.rs). */
-export const MAX_DRIVE_MPS = 0.4;
-export const MAX_TURN_MPS = 0.2;
+export const MAX_DRIVE_MPS = 1.3;
+export const MAX_TURN_MPS = 0.4;
 
 const encoder = new TextEncoder();
 
