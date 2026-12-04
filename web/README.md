@@ -2,7 +2,7 @@
 
 A static page for driving the robot from Chrome on Android over Web Bluetooth,
 with a gamepad read through the Gamepad API (made for a GameSir G8+). No build
-step and no dependencies. Pushes to `rust-rewrite` or `main` that touch `web/`
+step and no dependencies. Pushes to `master` that touch `web/`
 are tested and published to GitHub Pages by `.github/workflows/pages.yml`.
 
 ```bash

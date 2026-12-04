@@ -170,8 +170,9 @@ A request lapses after 0.4 s, so a lost connection leaves the robot balancing.
 Speed changes are eased in at 1.5 m/s² (0.5 at first, which felt like lag).
 While driving, the lean asked for counts the speed as at most 0.4 m/s off, so
 that high requests do not tip it over. In simulation drives up to 1.3 m/s stay
-upright on motors with 1.8-2.4 m/s top speed; 1.5 fell on the weakest. Not yet
-tried above 0.15 m/s on the robot. Turning adds to the left wheel and takes
+upright on motors with 1.8-2.4 m/s top speed; 1.5 fell on the weakest. The
+user then drove this build from the web remote and was very pleased; the speeds
+reached were not recorded. Turning adds to the left wheel and takes
 from the right, using only the duty that balancing leaves. While driving, the
 balance point is not learned and the travel limit does not apply. A balance
 point error of e degrees shows up as a speed error of about e/6 m/s.
@@ -198,8 +199,8 @@ braking (`../data/balance-turn-3.csv`, about 0.6 m) while the balance point was
 relearned; relearning about three times faster cut that to 0.44 m
 (`../data/balance-turn-4.csv`). That rate is now the default, and once
 undisturbed the robot also leans gently back toward where it came to rest
-(2 degrees per metre). Pushes still leave it where it ends up. Not yet tried on
-the robot.
+(2 degrees per metre). Pushes still leave it where it ends up. On the robot it
+still drifts a little.
 
 ## Untethered runs (2026-12-04)
 
@@ -241,5 +242,6 @@ it balanced by itself. The stiff USB cable nudges it back and forth.
 
 ## Not yet verified on the robot
 
-- Motor friction under load; the gains are from the simulation, not tuned
+- Motor friction and top wheel speed under load; the gains started from the
+  simulation and were adjusted only a little on the robot
 - Whether the driver's STBY pin is tied high

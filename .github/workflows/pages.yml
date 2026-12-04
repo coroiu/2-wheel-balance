@@ -2,7 +2,7 @@ name: Web remote
 
 on:
   push:
-    branches: [rust-rewrite, main]
+    branches: [master]
     paths:
       - 'web/**'
       - '.github/workflows/pages.yml'

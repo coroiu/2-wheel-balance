@@ -11,12 +11,21 @@ Firmware for a two-wheeled self-balancing robot: an Adafruit Feather ESP32 V2 ru
 Commit and push whenever you want, without asking, and do it often: after each
 working step rather than in one large batch.
 
-## Rust rewrite
+## Current firmware (Rust)
 
-A rewrite in Rust on ESP-IDF is in `firmware/` (see its README), with
-hardware-independent, host-tested logic in `balance-core/` and a serial
-capture tool in `tools/serial.py`. The rest of this file describes the old C++
-firmware, kept for reference.
+The robot runs the Rust firmware in `firmware/` (ESP-IDF, see its README), with
+hardware-independent, host-tested logic in `balance-core/`, a web remote in
+`web/` and tools in `tools/`. See `README.md` for the commands.
+
+- Install on the robot only while it is idle and lying down. Send it commands
+  that move the motors only when the user says they are ready, with a timed
+  `session <seconds>`.
+- Never print or commit `firmware/wifi.env`. The repository and the web page are
+  public.
+- Do not trust the simulation's ranking of controller gains; change little at a
+  time and try it on the robot.
+
+The rest of this file describes the old C++ firmware, kept for reference.
 
 ## Commands (PlatformIO)
 
