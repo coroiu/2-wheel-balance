@@ -66,7 +66,7 @@ fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
     let mut board = Board::take()?;
     encoders::start()?;
-    let commands = console::commands()?;
+    let (_, commands) = console::commands()?;
     let mut max = 0.6f32;
     println!("# motor ramp ready: ramp left|right fwd|rev, freq <hz>, decay brake|coast, max <duty>, stop");
 

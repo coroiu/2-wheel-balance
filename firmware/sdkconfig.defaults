@@ -1,3 +1,7 @@
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# Keep the control loop off core 0, where the Wi-Fi stack runs.
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
+# Return to the previous firmware if a new one never confirms itself.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

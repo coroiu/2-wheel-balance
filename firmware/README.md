@@ -5,12 +5,26 @@ Hardware-independent logic lives in `../balance-core`.
 
 ```bash
 . ~/export-esp.sh                          # once per shell
-cargo run --release --bin imu-readout      # build, flash, monitor
+cargo run --release --bin imu-readout      # build, flash over USB, monitor
 (cd ../balance-core && cargo test)         # host tests and simulation
 ../tools/serial.py /dev/cu.usbserial-XXXX --seconds 10
+../tools/flash.sh usb /dev/cu.usbserial-XXXX   # install balance with OTA slots
+../tools/flash.sh wifi                         # update balance over Wi-Fi
+../tools/robot.py console --send 2:session --seconds 60
 ```
 
 Tools: `cargo install espup espflash ldproxy`, then `espup install --targets esp32`.
+
+## Wi-Fi
+
+Copy `wifi.env.example` to `wifi.env` and fill it in; the values are built into
+the firmware. Only `balance` has networking, so flashing another program means
+going back over USB afterwards. The protocol is described in `src/net.rs`.
+
+- The robot stops if the control connection closes or is silent for 2 s.
+- Updates are refused while the motors run.
+- A new image that cannot get online within 60 s is rolled back.
+- The token travels unencrypted: trusted networks only.
 
 | Program       | Purpose                                                        |
 |---------------|----------------------------------------------------------------|

@@ -4,6 +4,7 @@
 //! `friction <duty> <smoothing>`, `limit <duty>`. After `arm`, hold the robot upright until the
 //! motors engage.
 
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
 
 use balance_core::balance::{Controller, Gains, State, Supervisor, INITIAL_GAINS};
@@ -12,7 +13,7 @@ use balance_core::odometry::Odometry;
 use balance_core::tilt::{accel_angle_deg, ComplementaryFilter, FILTER_TIME_CONSTANT_S};
 use balance_firmware::board::Board;
 use balance_firmware::encoders;
-use balance_firmware::{console, lsm9ds1};
+use balance_firmware::{console, lsm9ds1, net};
 
 const PERIOD: Duration = Duration::from_millis(5);
 const SESSION: Duration = Duration::from_secs(300);
@@ -40,9 +41,12 @@ fn main() -> anyhow::Result<()> {
     lsm9ds1::init(&mut board.i2c)?;
 
     encoders::start()?;
+    let (command_sender, commands) = console::commands()?;
+    if let Some(modem) = board.modem.take() {
+        net::start(modem, command_sender)?;
+    }
     let bias = lsm9ds1::calibrate_gyro(&mut board.i2c)?;
 
-    let commands = console::commands()?;
     let telemetry = console::telemetry()?;
     console::prioritize_current_task();
 
@@ -158,6 +162,11 @@ fn main() -> anyhow::Result<()> {
             disarmed_since = now;
         }
 
+        if net::UPDATING.load(SeqCst) {
+            session_end = None;
+            supervisor.disarm();
+        }
+
         let before = supervisor.state();
         let mut state = supervisor.update(angle - controller.trim_deg, dt);
         if state == State::Running && before != State::Running {
@@ -169,6 +178,7 @@ fn main() -> anyhow::Result<()> {
             state = State::Disarmed;
             let _ = telemetry.try_send("# stopped: travelled too far".into());
         }
+        net::MOTORS_IDLE.store(state != State::Running, SeqCst);
         let (target, duty) = if state == State::Running {
             let target =
                 controller.update(angle, rate, odometry.speed_mps, odometry.position_m, dt);

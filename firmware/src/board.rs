@@ -3,6 +3,7 @@
 use esp_idf_svc::hal::gpio::{AnyOutputPin, Output, PinDriver};
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::ledc::{config::TimerConfig, LedcDriver, LedcTimerDriver, Resolution};
+use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::FromValueType;
 
@@ -11,6 +12,8 @@ use crate::motors::{Decay, Motor, Motors};
 pub const DEFAULT_PWM_HZ: u32 = 20_000;
 
 pub struct Board {
+    /// Taken by `net::start`.
+    pub modem: Option<Modem<'static>>,
     pub i2c: I2cDriver<'static>,
     /// Stopped until a program sets them.
     pub motors: Motors,
@@ -56,6 +59,7 @@ impl Board {
         let i2c = I2cDriver::new(p.i2c0, pins.gpio22, pins.gpio20, &config)?;
 
         Ok(Self {
+            modem: Some(p.modem),
             i2c,
             motors,
             _i2c_power: i2c_power,

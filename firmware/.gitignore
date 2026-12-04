@@ -1,2 +1,4 @@
 target/
+wifi.env
+*.bin
 .embuild/

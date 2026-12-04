@@ -1,13 +1,19 @@
-//! Serial commands in and telemetry out, each on its own thread so the control
-//! loop never waits for the UART.
+//! Commands in and telemetry out, over serial and the network. Each side has
+//! its own thread so the control loop never waits.
 
 use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Mutex;
 use std::time::Duration;
 
-/// Newline-terminated lines from the serial port.
-pub fn commands() -> anyhow::Result<Receiver<String>> {
+/// The authenticated network client, which receives telemetry.
+pub static NETWORK_CLIENT: Mutex<Option<TcpStream>> = Mutex::new(None);
+
+/// Command lines from the serial port. The sender lets other sources add theirs.
+pub fn commands() -> anyhow::Result<(SyncSender<String>, Receiver<String>)> {
     let (sender, receiver) = sync_channel(8);
+    let serial = sender.clone();
     std::thread::Builder::new()
         .stack_size(4096)
         .spawn(move || {
@@ -20,7 +26,7 @@ pub fn commands() -> anyhow::Result<Receiver<String>> {
                             if byte == b'\n' || byte == b'\r' {
                                 if !line.is_empty() {
                                     let text = String::from_utf8_lossy(&line).into_owned();
-                                    let _ = sender.try_send(text);
+                                    let _ = serial.try_send(text);
                                     line.clear();
                                 }
                             } else if line.len() < 80 {
@@ -32,13 +38,13 @@ pub fn commands() -> anyhow::Result<Receiver<String>> {
                 }
             }
         })?;
-    Ok(receiver)
+    Ok((sender, receiver))
 }
 
 /// Lines sent here are printed in the background. Use `try_send` from time
-/// critical code, which drops the line if the port cannot keep up.
+/// critical code, which drops the line if the output cannot keep up.
 pub fn telemetry() -> anyhow::Result<SyncSender<String>> {
-    let (sender, receiver) = sync_channel::<String>(16);
+    let (sender, receiver) = sync_channel::<String>(32);
     std::thread::Builder::new()
         .stack_size(4096)
         .spawn(move || {
@@ -46,6 +52,13 @@ pub fn telemetry() -> anyhow::Result<SyncSender<String>> {
                 let mut out = std::io::stdout();
                 let _ = writeln!(out, "{line}");
                 let _ = out.flush();
+                if let Ok(mut client) = NETWORK_CLIENT.lock() {
+                    if let Some(stream) = client.as_mut() {
+                        if stream.write_all(format!("{line}\n").as_bytes()).is_err() {
+                            *client = None;
+                        }
+                    }
+                }
             }
         })?;
     Ok(sender)
