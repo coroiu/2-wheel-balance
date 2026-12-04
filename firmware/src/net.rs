@@ -171,7 +171,6 @@ fn control_session(stream: TcpStream, commands: &SyncSender<String>) -> anyhow::
 
 fn serve_updates(listener: TcpListener) {
     for mut stream in listener.incoming().flatten() {
-        UPDATING.store(true, SeqCst);
         match receive_update(&stream) {
             Ok(()) => {
                 let _ = stream.write_all(b"ok, restarting\n");
@@ -200,9 +199,12 @@ fn receive_update(stream: &TcpStream) -> anyhow::Result<()> {
     let length: usize = words.next().unwrap_or_default().parse()?;
     anyhow::ensure!((1..=0x30_0000).contains(&length), "bad length");
 
-    // Give the control loop time to see `UPDATING` and stop the motors.
+    // Checked before `UPDATING` is set, which would stop the motors and drop a
+    // balancing robot.
+    anyhow::ensure!(MOTORS_IDLE.load(SeqCst), "motors are running");
+    UPDATING.store(true, SeqCst);
+    // Give the control loop time to see it, in case it was just engaging.
     std::thread::sleep(Duration::from_millis(100));
-    anyhow::ensure!(MOTORS_IDLE.load(SeqCst), "motors still running");
 
     println!("# receiving {length} bytes of firmware");
     let mut ota = EspOta::new()?;

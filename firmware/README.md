@@ -99,10 +99,15 @@ earlier version of `balance-core/tests/simulation.rs`, tilt PD without it fell.
 The current gains keep all tested plant variants up in simulation. The pendulum
 length, motor lag and friction under load are still guesses.
 
-Pushed, it settles where it ends up. `hold on` makes it return instead: the
-balance point is learned from wheel speed, and learning at full rate adds up to
-remembering position. The simulation oscillates longer after a push than the
-robot does, so treat its settling times as rough.
+Pushed, it settles where it ends up: balance point learning pauses during and
+for 3 s after a push. `hold on` makes it return instead.
+
+The gains come from the push search in the simulation. Its motor model is fitted
+to `../data/balance-untethered-1.csv` (lag about 0.16 s, top speed 2.4 m/s,
+friction duty 0.045). The pendulum length could not be fitted, so the search
+covers 0.08-0.15 m. The simulation has matched the robot poorly after pushes, so
+treat its settling times as rough. With the previous gains and 0.3 learning rate
+the user reported wandering, and driving forward after a backward push.
 
 `balance` stops itself beyond 35 degrees of tilt or 1.5 m of travel, and caps
 duty at 0.6 until told otherwise (`limit`). `arm` and `session <seconds>` also
@@ -152,5 +157,6 @@ it balanced by itself. The stiff USB cable nudges it back and forth.
 
 ## Not yet verified on the robot
 
-- Motor friction under load and all controller gains (simulation only)
+- The current controller gains (`kp 0.09, kd 0.006, ka 0.6, kv 8, ki 1.5`,
+  `kx 1` when holding)
 - Whether the driver's STBY pin is tied high

@@ -140,8 +140,18 @@ fn pushed(gains: Gains, hold: bool, fraction: f32, rate_dps: f32) -> Option<Outc
 
 #[test]
 fn stays_where_pushed_unless_holding_position() {
-    let free = pushed(INITIAL_GAINS, false, FREE_TRIM_FRACTION, 150.0).expect("fell");
-    let held = pushed(INITIAL_GAINS, true, FREE_TRIM_FRACTION, 150.0).expect("fell");
+    let plant = &fitted_plants()[3];
+    let run = |hold| {
+        let mut controller = Controller::new(INITIAL_GAINS, 0.0);
+        controller.hold_position = hold;
+        let push = Push {
+            at_s: 15.0,
+            rate_dps: 150.0,
+        };
+        simulate(controller, plant, -3.5, 40.0, Some(push))
+    };
+    let (free, held) = (run(false), run(true));
+    println!("free {} held {}", free.final_m, held.final_m);
     assert!(held.final_m.abs() < 0.1, "held {}", held.final_m);
     assert!(
         free.final_m.abs() > 2.0 * held.final_m.abs(),
@@ -290,4 +300,99 @@ fn gain_search() {
 
 fn attempt(gains: Gains, plant: &Plant) -> Option<(f32, f32, f32)> {
     std::panic::catch_unwind(|| run(gains, plant, -3.5, 25.0)).ok()
+}
+
+/// Plants matching the motor fit from the robot's recordings (lag about 0.16 s,
+/// top speed 2.4 m/s, friction 0.045), over a range of pendulum lengths.
+fn fitted_plants() -> Vec<Plant> {
+    let mut plants = Vec::new();
+    for pendulum_m in [0.08, 0.11, 0.15] {
+        for motor_tau_s in [0.12, 0.2] {
+            plants.push(Plant {
+                pendulum_m,
+                motor_tau_s,
+                top_speed: 2.4,
+                friction_duty: 0.045,
+                ..PLANT
+            });
+        }
+    }
+    plants
+}
+
+/// Mean settle time, worst settle time, mean furthest distance and mean distance
+/// rolled back after pushes. `None` if any plant falls.
+fn push_score(gains: Gains, fraction: f32) -> Option<[f32; 4]> {
+    let plants = fitted_plants();
+    let mut sum = [0f32; 4];
+    for plant in &plants {
+        for rate_dps in [-150.0, 150.0] {
+            let o = std::panic::catch_unwind(|| {
+                let mut controller = Controller::new(gains, 0.0);
+                controller.free_trim_fraction = fraction;
+                let push = Push {
+                    at_s: 15.0,
+                    rate_dps,
+                };
+                simulate(controller, plant, -3.5, 35.0, Some(push))
+            })
+            .ok()?;
+            sum[0] += o.settle_s;
+            sum[1] = sum[1].max(o.settle_s);
+            sum[2] += o.furthest_m;
+            sum[3] += o.furthest_m - o.final_m.abs();
+        }
+    }
+    let n = 2.0 * plants.len() as f32;
+    Some([sum[0] / n, sum[1], sum[2] / n, sum[3] / n])
+}
+
+#[test]
+fn pushes_die_out_on_the_fitted_plants() {
+    let [mean, worst, far, back] = push_score(INITIAL_GAINS, FREE_TRIM_FRACTION).expect("fell");
+    assert!(mean < 4.0 && worst < 6.0, "settle {mean} {worst}");
+    assert!(far < 0.3 && back < 0.1, "distance {far} back {back}");
+}
+
+#[test]
+#[ignore]
+fn push_search() {
+    std::panic::set_hook(Box::new(|_| {}));
+    println!(
+        "RESULT current: {:.2?}",
+        push_score(INITIAL_GAINS, FREE_TRIM_FRACTION)
+    );
+    let mut results = Vec::new();
+    for kp in [0.06, 0.075, 0.09] {
+        for kd in [0.003, 0.006, 0.01] {
+            for ka in [0.45, 0.6, 0.8] {
+                for kv in [6.0, 7.0, 8.0] {
+                    for ki in [1.5, 2.0, 3.0] {
+                        for fraction in [0.3, 0.6, 1.0] {
+                            let gains = Gains {
+                                kp,
+                                kd,
+                                ka,
+                                kv,
+                                ki,
+                                kx: 0.0,
+                            };
+                            if let Some(r) = push_score(gains, fraction) {
+                                let cost = r[0] + 0.5 * r[1] + 3.0 * r[2] + 8.0 * r[3];
+                                results.push((cost, r, gains, fraction));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    results.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!(
+        "RESULT (mean settle, worst settle, furthest, back) of {} stable",
+        results.len()
+    );
+    for r in results.iter().take(12) {
+        println!("RESULT {:.2?} {:?} fraction {}", r.1, r.2, r.3);
+    }
 }
