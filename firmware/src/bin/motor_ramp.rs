@@ -1,7 +1,7 @@
 //! Motor friction measurement over serial.
 //!
 //! Commands: `ramp left|right fwd|rev`, `freq <hz>`, `decay brake|coast`,
-//! `max <duty>`, `stop`. Lift the wheels off the ground first.
+//! `max <duty>`, `watch`, `stop`. Lift the wheels off the ground first.
 
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -102,6 +102,21 @@ fn main() -> anyhow::Result<()> {
                 }
                 _ => println!("# max must be 0.05..1"),
             },
+            // Prints encoder positions until the next input.
+            ["watch"] => {
+                println!("left,right,left_invalid,right_invalid");
+                let start = (encoders::LEFT.counts(), encoders::RIGHT.counts());
+                while commands.recv_timeout(Duration::from_millis(500)).is_err() {
+                    let (left, right) = (encoders::LEFT.counts(), encoders::RIGHT.counts());
+                    println!(
+                        "{},{},{},{}",
+                        left.position - start.0.position,
+                        right.position - start.1.position,
+                        left.invalid - start.0.invalid,
+                        right.invalid - start.1.invalid
+                    );
+                }
+            }
             ["stop"] => board.motors.stop()?,
             _ => println!("# unknown command: {line}"),
         }

@@ -53,6 +53,7 @@ impl Encoder {
     }
 }
 
+/// Counts up when driving forward.
 pub static LEFT: Encoder = Encoder::new(37, 8);
 /// Counts down when driving forward.
 pub static RIGHT: Encoder = Encoder::new(7, 21);

@@ -59,10 +59,15 @@ Forward (positive tilt) is away from the "DANKY" label.
 
 ## Motors (battery, wheels off the ground)
 
-- Right motor, 20 kHz, brake decay: forward as commanded, breakaway about 0.04
-  duty, stops about 0.02, speed linear in duty up to 0.30. Its encoder had no
-  invalid transitions and counts down going forward. Data:
-  `../data/ramp-right-fwd-20khz-brake.csv`.
+- Both motors drive forward for a positive command. With brake decay they break
+  away at 0.03-0.04 duty, stop at 0.02-0.03, and speed is linear in duty up to
+  0.30, the same in both directions.
+- PWM at 1, 5 and 20 kHz behaved the same with brake decay (right wheel).
+- Coast decay (PWM on the IN pins) is far worse: no motion up to 0.30 at 20 kHz,
+  breakaway 0.21 at 1 kHz. Keep brake decay at 20 kHz.
+- Encoders: a handful of invalid transitions in one of the first runs, none in
+  the batch. Forward counts up on the left and down on the right.
+- Data: `../data/ramp-*.csv`. Not yet measured under load.
 - The old `src/wheel.cpp` copies channel A into the previous B reading, which
   would corrupt its direction detection.
 
@@ -80,6 +85,5 @@ The original flash contents are backed up outside the repo, in
 
 ## Not yet verified on the robot
 
-- Left motor direction (`LEFT_SIGN` in `src/motors.rs`)
-- Motor friction values and all controller gains (simulation only)
+- Motor friction under load and all controller gains (simulation only)
 - Whether the driver's STBY pin is tied high
