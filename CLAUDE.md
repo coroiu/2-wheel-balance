@@ -6,6 +6,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Firmware for a two-wheeled self-balancing robot: an Adafruit Feather ESP32 V2 running the Arduino framework, with an LSM9DS1 IMU on I2C, two DC motors driven through H-bridges (IN1/IN2 direction pins plus LEDC PWM), quadrature-style wheel encoders on interrupts, and a FastLED status LED.
 
+## Git
+
+Commit and push whenever you want, without asking, and do it often: after each
+working step rather than in one large batch.
+
+## Rust rewrite
+
+A rewrite in Rust on ESP-IDF is in `firmware/` (see its README), with
+hardware-independent, host-tested logic in `balance-core/` and a serial
+capture tool in `tools/serial.py`. The rest of this file describes the old C++
+firmware, kept for reference.
+
 ## Commands (PlatformIO)
 
 ```bash

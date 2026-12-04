@@ -1,0 +1,64 @@
+//! Wiring of the robot (Adafruit Feather ESP32 V2).
+
+use esp_idf_svc::hal::gpio::{AnyOutputPin, Output, PinDriver};
+use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
+use esp_idf_svc::hal::ledc::{config::TimerConfig, LedcDriver, LedcTimerDriver, Resolution};
+use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::units::FromValueType;
+
+use crate::motors::{Decay, Motor, Motors};
+
+pub const DEFAULT_PWM_HZ: u32 = 20_000;
+
+pub struct Board {
+    pub i2c: I2cDriver<'static>,
+    /// Stopped until a program sets them.
+    pub motors: Motors,
+    _i2c_power: PinDriver<'static, Output>,
+}
+
+impl Board {
+    pub fn take() -> anyhow::Result<Self> {
+        let p = Peripherals::take()?;
+        let pins = p.pins;
+
+        let config = TimerConfig::new()
+            .frequency(DEFAULT_PWM_HZ.Hz())
+            .resolution(Resolution::Bits11);
+        let timer = std::sync::Arc::new(LedcTimerDriver::new(p.ledc.timer0, &config)?);
+        macro_rules! channel {
+            ($channel:ident, $pin:ident) => {{
+                let mut driver = LedcDriver::new(p.ledc.$channel, timer.clone(), pins.$pin)?;
+                driver.set_duty(0)?;
+                driver
+            }};
+        }
+        let motors = Motors {
+            left: Motor {
+                in1: channel!(channel0, gpio12),
+                in2: channel!(channel1, gpio27),
+                pwm: channel!(channel2, gpio33),
+            },
+            right: Motor {
+                in1: channel!(channel3, gpio32),
+                in2: channel!(channel4, gpio15),
+                pwm: channel!(channel5, gpio13),
+            },
+            decay: Decay::Brake,
+        };
+
+        // NEOPIXEL_I2C_POWER must be high on the Feather ESP32 V2.
+        let mut i2c_power = PinDriver::output(AnyOutputPin::from(pins.gpio2))?;
+        i2c_power.set_high()?;
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        let config = I2cConfig::new().baudrate(400.kHz().into());
+        let i2c = I2cDriver::new(p.i2c0, pins.gpio22, pins.gpio20, &config)?;
+
+        Ok(Self {
+            i2c,
+            motors,
+            _i2c_power: i2c_power,
+        })
+    }
+}
