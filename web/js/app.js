@@ -3,7 +3,7 @@
 import { bleAvailable, openBle } from './ble.js';
 import { openDemo } from './demo.js';
 import {
-  AXIS, BUTTON, BUTTON_NAMES, DEFAULTS, DriveRepeater, GamepadMapper, choosePad, readPad, stickCommand,
+  AXIS, BUTTON_NAMES, DEFAULTS, DriveRepeater, GamepadMapper, choosePad, readPad, padCommand,
 } from './gamepad.js';
 import { RobotLink } from './link.js';
 import { driveLine } from './protocol.js';
@@ -244,14 +244,14 @@ function halt() {
 function showDrive(drive) {
   const element = $('drive-state');
   element.classList.toggle('on', Boolean(drive));
-  let text = 'Hold RB to drive';
-  if (drive) text = 'DRIVING ENABLED';
+  let text = 'RT forward, LT back, left stick turns';
+  if (drive) text = 'DRIVING';
   else if (pad && !pad.standard && !settings.allowNonStandard) text = 'Driving blocked: unknown mapping';
-  else if (pad?.buttons[BUTTON.RB]) text = 'Release RB, then hold it';
+  else if (pad && !mapper.released) text = 'Release triggers and stick first';
   element.textContent = text;
-  const preview = drive ?? (pad ? stickCommand(pad.axes, settings) : null);
+  const preview = drive ?? (pad ? padCommand(pad, settings) : null);
   $('preview').textContent = preview
-    ? `${drive ? 'sending' : 'sticks'}: ${driveLine(preview.speed, preview.turn)}`
+    ? `${drive ? 'sending' : 'controls'}: ${driveLine(preview.speed, preview.turn)}`
     : '-';
 }
 
@@ -345,7 +345,7 @@ function pointerOnly(id, action) {
 }
 
 $('token').value = storage((s) => s.getItem(TOKEN_KEY)) ?? '';
-$('token').addEventListener('change', () => {
+$('token').addEventListener('input', () => {
   const token = $('token').value.trim();
   storage((s) => (token ? s.setItem(TOKEN_KEY, token) : s.removeItem(TOKEN_KEY)));
 });

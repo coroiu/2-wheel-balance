@@ -4,13 +4,15 @@
 import { MAX_DRIVE_MPS, MAX_TURN_MPS, driveLine } from './protocol.js';
 
 export const AXIS = { LEFT_X: 0, LEFT_Y: 1, RIGHT_X: 2, RIGHT_Y: 3 };
-export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5 };
+export const BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7 };
 export const BUTTON_NAMES = [
   'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start', 'L3', 'R3',
   'Up', 'Down', 'Left', 'Right', 'Home',
 ];
 
 export const DEFAULTS = { deadzone: 0.12, maxSpeed: 0.15, maxTurn: 0.08 };
+/** Triggers rest close to zero, so they need less dead zone than a stick. */
+export const TRIGGER_DEADZONE = 0.05;
 
 export const DRIVE_INTERVAL_MS = 100;
 
@@ -29,6 +31,7 @@ export function readPad(pad) {
     standard: pad.mapping === 'standard',
     axes: Array.from(pad.axes),
     buttons: Array.from(pad.buttons, (b) => b.pressed),
+    values: Array.from(pad.buttons, (b) => b.value ?? (b.pressed ? 1 : 0)),
   };
 }
 
@@ -40,23 +43,35 @@ export function applyDeadzone(value, deadzone) {
   return Math.sign(value) * ((magnitude - deadzone) / (1 - deadzone));
 }
 
-/** Wanted speed (forward positive) and turn (right positive) in m/s. */
-export function stickCommand(axes, settings = DEFAULTS) {
+/**
+ * Wanted speed (forward positive) and turn (right positive) in m/s: the right
+ * trigger drives forward, the left one backward, the left stick turns.
+ */
+export function padCommand(sample, settings = DEFAULTS) {
   const { deadzone, maxSpeed, maxTurn } = { ...DEFAULTS, ...settings };
-  const forward = applyDeadzone(-(axes[AXIS.LEFT_Y] ?? 0), deadzone);
-  const right = applyDeadzone(axes[AXIS.RIGHT_X] ?? 0, deadzone);
+  const trigger = (i) => applyDeadzone(sample.values?.[i] ?? 0, TRIGGER_DEADZONE);
+  const forward = trigger(BUTTON.RT) - trigger(BUTTON.LT);
+  const right = applyDeadzone(sample.axes[AXIS.LEFT_X] ?? 0, deadzone);
   return {
     speed: forward * Math.min(Math.max(maxSpeed, 0), MAX_DRIVE_MPS),
     turn: right * Math.min(Math.max(maxTurn, 0), MAX_TURN_MPS),
   };
 }
 
+/** Whether the triggers are released and the turning stick is centred. */
+export function isNeutral(sample, settings = DEFAULTS) {
+  const { deadzone } = { ...DEFAULTS, ...settings };
+  const released = (i) => applyDeadzone(sample.values?.[i] ?? 0, TRIGGER_DEADZONE) === 0;
+  return released(BUTTON.LT) && released(BUTTON.RT)
+    && applyDeadzone(sample.axes[AXIS.LEFT_X] ?? 0, deadzone) === 0;
+}
+
 /**
  * Turns successive samples into button actions and a driving request.
  *
- * Buttons act when they go down. Driving needs the right shoulder to be seen
- * released and then held, so that nothing starts moving just because the page,
- * the pad or the connection came back while it was held.
+ * Buttons act when they go down. Driving needs the controls to be seen neutral
+ * first, so that nothing starts moving just because the page, the pad or the
+ * connection came back while a trigger or the stick was held.
  */
 export class GamepadMapper {
   constructor() {
@@ -70,14 +85,14 @@ export class GamepadMapper {
     this.released = false;
   }
 
-  /** Require the right shoulder to be released before driving again. */
+  /** Require neutral controls before driving again. */
   interlock() {
     this.released = false;
   }
 
   /**
    * `sample` is from readPad, or null. Returns the actions to take now and
-   * `drive`: {speed, turn} while driving is enabled, else null.
+   * `drive`: {speed, turn} while the controls ask for motion, else null.
    */
   update(sample, settings = DEFAULTS) {
     if (!sample) {
@@ -103,9 +118,10 @@ export class GamepadMapper {
     }
     this.previous = sample.buttons.slice();
 
-    if (!down(BUTTON.RB)) this.released = true;
-    const enabled = trusted && this.released && down(BUTTON.RB) && !down(BUTTON.B);
-    return { actions, drive: enabled ? stickCommand(sample.axes, settings) : null };
+    const neutral = isNeutral(sample, settings);
+    if (neutral) this.released = true;
+    const enabled = trusted && this.released && !neutral && !down(BUTTON.B);
+    return { actions, drive: enabled ? padCommand(sample, settings) : null };
   }
 }
 

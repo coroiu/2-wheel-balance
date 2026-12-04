@@ -18,27 +18,30 @@ gamepad view works without any connection.
 
 | Gamepad            | Screen       | Effect                                    |
 |--------------------|--------------|-------------------------------------------|
-| left stick up/down |              | drive forward/back                        |
-| right stick sides  |              | turn                                      |
-| hold right shoulder|              | enable driving; releasing sends one zero  |
+| right trigger      |              | drive forward, proportionally             |
+| left trigger       |              | reverse, proportionally                   |
+| left stick sides   |              | turn                                      |
 | A                  | Arm          | `session`                                 |
 | B                  | STOP         | `stop`                                    |
 | Y                  | Hold         | toggle position hold                      |
 
 Maximum speed starts at 0.15 m/s on every visit, turning at 0.08 m/s. The stick
-dead zone is 0.12. Press a button on the gamepad to make the browser show it,
-and check the live view against this table: indices are those of the standard
-mapping (A 0, B 1, Y 3, right shoulder 5; left stick Y axis 1, right stick X
-axis 2). Pads with another mapping can only stop unless explicitly allowed.
+dead zone is 0.12, the trigger dead zone 0.05. Press a button on the gamepad to
+make the browser show it, and check the live view against this table: indices are
+those of the standard mapping (A 0, B 1, Y 3, left trigger 6, right trigger 7;
+left stick X axis 0). Pads with another mapping can only stop unless explicitly
+allowed.
 
-Driving ends when the right shoulder is released, the page is hidden or loses
-focus, the gamepad disconnects, or stop is pressed. Afterwards the shoulder has
-to be released and held again. None of that disarms the robot, which keeps
-balancing; only B and STOP do. If Chrome throttles the timers of a hidden page
-so far that pings stop, the robot's 2 s timeout applies.
+There is no separate enable button. Driving ends, with one zero, when the
+triggers are released and the stick is centred, the page is hidden or loses
+focus, the gamepad disconnects, or stop is pressed. After an interruption both
+have to be seen neutral before anything moves again. None of that disarms the
+robot, which keeps balancing; only B and STOP do. If Chrome throttles the timers
+of a hidden page so far that pings stop, the robot's 2 s timeout applies.
 
-The token is kept in `localStorage`, which every page on the same origin can
-read, including other GitHub Pages sites of the same account.
+The token is saved in `localStorage` as it is typed and filled in on the next
+visit. Every page on the same origin can
+read it, including other GitHub Pages sites of the same account.
 
 ## Protocol
 
@@ -93,8 +96,8 @@ its buffer on every new connection.
 `drive`: speed is positive forward (limit 0.4), turn positive to the right
 (limit 0.2). Values have three decimals, except that zero is sent as
 `drive 0 0`; the longest line, `drive -0.400 -0.200\n`, is 20 bytes. It is sent
-every 100 ms while the right shoulder is held (also when the sticks are
-centred), then `drive 0 0` once. The robot lapses a request after 0.4 s.
+every 100 ms while a trigger is pressed or the stick is turned, then
+`drive 0 0` once. The robot lapses a request after 0.4 s.
 
 ### Required of the robot
 
