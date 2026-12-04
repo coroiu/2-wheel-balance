@@ -5,7 +5,7 @@
 //! `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
 //! `friction <duty> <smoothing>`, `limit <duty>`, `hold on|off` (return after
 //! being pushed; off at startup), `drive <m/s> <turn m/s>` (lapses unless
-//! repeated; turning speeds up the left wheel and slows the right), `reboot`.
+//! repeated; turning speeds up the left wheel and slows the right), `version`, `reboot`.
 //! The Feather's user button
 //! starts an unlimited session, or stops whatever is armed. The LED colours are
 //! listed in `led::Status`.
@@ -102,6 +102,11 @@ fn main() -> anyhow::Result<()> {
                         let _ = telemetry.try_send(format!("# rejected: {line}"));
                     }
                 }
+                continue;
+            }
+            // Answered without touching anything.
+            if words == ["version"] {
+                let _ = telemetry.try_send(format!("# version {}", env!("BUILD_VERSION")));
                 continue;
             }
             let mut accepted = true;

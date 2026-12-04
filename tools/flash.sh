@@ -15,6 +15,12 @@ case "$1" in
   wifi)
     espflash save-image --chip esp32 --flash-size 8mb "$out/balance" "$out/balance.bin"
     ../tools/robot.py ${2:+--host "$2"} update "$out/balance.bin"
+    # A build that fails to start is rolled back, so ask what is running.
+    echo "waiting for the restart"
+    sleep 18
+    ../tools/robot.py ${2:+--host "$2"} console --seconds 3 --send 0.5:version |
+      grep -m1 '^# version' || echo "no version reported: rolled back or offline"
+    echo "expected: $(git describe --always --dirty)"
     ;;
   *)
     echo "usage: $0 usb PORT | wifi [HOST]" >&2
