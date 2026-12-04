@@ -231,7 +231,12 @@ fn set_up() -> anyhow::Result<u16> {
 }
 
 fn connected(handle: u16) {
-    let mut shared = shared();
+    let mut guard = shared();
+    let shared = &mut *guard;
+    // In case a disconnection went unreported.
+    if let Some(link) = &mut shared.link {
+        link.session.end(&mut shared.commands);
+    }
     shared.connections = shared.connections.wrapping_add(1);
     shared.link = Some(Link {
         handle,
@@ -319,9 +324,12 @@ fn serve(transmit: u16, commands: SyncSender<String>) -> ! {
         drop(guard);
 
         if let Some(handle) = drop_handle {
-            unsafe {
+            let result = unsafe {
                 sys::ble_gap_terminate(handle, sys::ble_error_codes_BLE_ERR_REM_USER_CONN_TERM as _)
             };
+            if result == sys::BLE_HS_ENOTCONN as i32 {
+                disconnected(handle);
+            }
         }
         // Advertising resumes on disconnection; this covers the cases where that
         // fails, such as a connection that never got established.
