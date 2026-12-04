@@ -32,9 +32,9 @@ const REST_SPEED_MPS: f32 = 0.05;
 const REST_TIME_S: f32 = 1.0;
 /// Stop if the robot gets this far from its origin: where it engaged or, without
 /// position holding, where it last came to rest.
-const MAX_TRAVEL_M: f32 = 1.5;
+const MAX_TRAVEL_M: f32 = 3.0;
 /// Duty cap for early trials; raise with `limit`.
-const INITIAL_DUTY_LIMIT: f32 = 0.6;
+const INITIAL_DUTY_LIMIT: f32 = 0.9;
 /// Where the controller's balance point settled on the floor.
 const INITIAL_TRIM_DEG: f32 = 4.3;
 

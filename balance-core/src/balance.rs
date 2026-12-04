@@ -30,13 +30,18 @@ pub const INITIAL_GAINS: Gains = Gains {
     kx: 0.0,
 };
 
-pub const MAX_SPEED_MPS: f32 = 1.5;
+pub const MAX_SPEED_MPS: f32 = 2.0;
 pub const FREE_TRIM_FRACTION: f32 = 0.3;
 const MAX_TRIM_DEG: f32 = 10.0;
 /// Without position holding, the balance point is learned at the full rate only
 /// for this long after engaging.
 const SETTLE_IN_S: f32 = 4.0;
 const MAX_LEAN_DEG: f32 = 6.0;
+/// A tilt rate that means the robot is being pushed or is recovering from it.
+/// Standing or drifting, it stays well below this.
+const PUSH_RATE_DPS: f32 = 40.0;
+/// How long after that the balance point is left alone.
+const PUSH_PAUSE_S: f32 = 1.5;
 
 pub struct Controller {
     pub gains: Gains,
@@ -51,6 +56,8 @@ pub struct Controller {
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
+    /// Time since the tilt rate was last high.
+    calm_s: f32,
 }
 
 impl Controller {
@@ -62,12 +69,14 @@ impl Controller {
             free_trim_fraction: FREE_TRIM_FRACTION,
             integral: 0.0,
             elapsed_s: 0.0,
+            calm_s: 0.0,
         }
     }
 
     pub fn reset(&mut self) {
         self.integral = 0.0;
         self.elapsed_s = 0.0;
+        self.calm_s = 0.0;
     }
 
     /// Returns the wheel speed to drive at, in m/s.
@@ -81,10 +90,19 @@ impl Controller {
     ) -> f32 {
         let g = self.gains;
         self.elapsed_s += dt;
+        if rate_dps.abs() > PUSH_RATE_DPS {
+            self.calm_s = 0.0;
+        } else {
+            self.calm_s += dt;
+        }
         let learning = if self.hold_position || self.elapsed_s < SETTLE_IN_S {
             g.ki
-        } else {
+        } else if self.calm_s >= PUSH_PAUSE_S {
             g.ki * self.free_trim_fraction
+        } else {
+            // Rolling while being pushed says nothing about the balance point,
+            // and learning from it makes the robot drift afterwards.
+            0.0
         };
         self.trim_deg =
             (self.trim_deg - learning * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
@@ -179,6 +197,25 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_push_does_not_move_the_balance_point() {
+        let mut c = Controller::new(INITIAL_GAINS, 3.0);
+        for _ in 0..1000 {
+            c.update(3.0, 0.0, 0.0, 0.0, 0.005);
+        }
+        // Shoved, then rolling for a second.
+        c.update(3.0, 100.0, -0.5, 0.0, 0.005);
+        for _ in 0..200 {
+            c.update(3.0, 0.0, -0.5, 0.0, 0.005);
+        }
+        assert_eq!(c.trim_deg, 3.0);
+        // Still rolling well after the push: that is learned from.
+        for _ in 0..400 {
+            c.update(3.0, 0.0, -0.5, 0.0, 0.005);
+        }
+        assert!(c.trim_deg > 3.2, "{}", c.trim_deg);
+    }
 
     #[test]
     fn leaning_forward_drives_forward() {

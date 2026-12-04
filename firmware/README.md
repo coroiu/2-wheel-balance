@@ -122,8 +122,14 @@ this error but did not reproduce that cycle, and with the correction it keeps
 moving after a push for the longer pendulum, so something is still missing,
 probably gearbox slack.
 
-`balance` stops itself beyond 35 degrees of tilt or 1.5 m of travel, and caps
-duty at 0.6 until told otherwise (`limit`). `arm` and `session <seconds>` also
+With the correction it stood still for half a minute at a time, but drifted at
+about 0.1 m/s after pushes, because rolling during the push moved the learned
+balance point, and hard pushes ran into the duty limit of 0.6
+(`../data/balance-untethered-4.csv`). Learning now pauses for 1.5 s after a high
+tilt rate, and the limits were raised.
+
+`balance` stops itself beyond 35 degrees of tilt or 3 m of travel, and caps
+duty at 0.9 until told otherwise (`limit`). `arm` and `session <seconds>` also
 limit each run to 120 s; `session` without a duration, and the button, do not.
 
 A software restart or panic does not reset the PWM hardware, which could keep
