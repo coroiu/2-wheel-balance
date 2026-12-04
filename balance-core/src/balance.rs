@@ -43,6 +43,13 @@ const PUSH_RATE_DPS: f32 = 40.0;
 /// How long after that the balance point is left alone.
 const PUSH_PAUSE_S: f32 = 1.5;
 
+/// Extra lean per metre that driving falls behind. The lean from `kv` alone is
+/// too small at low speeds to overcome friction and slack in the gears.
+const DRIVE_KI: f32 = 6.0;
+const MAX_DRIVE_LEAN_DEG: f32 = 3.0;
+/// How fast that extra lean goes away after driving.
+const DRIVE_LEAN_RELEASE_S: f32 = 0.2;
+
 pub struct Controller {
     pub gains: Gains,
     /// Estimated balance point.
@@ -55,6 +62,8 @@ pub struct Controller {
     pub free_trim_fraction: f32,
     /// Wheel speed to settle at: zero to stand still.
     pub drive_mps: f32,
+    /// Extra lean built up while driving.
+    drive_lean_deg: f32,
     /// Contribution of the integrated tilt error to the output.
     integral: f32,
     elapsed_s: f32,
@@ -70,6 +79,7 @@ impl Controller {
             hold_position: false,
             free_trim_fraction: FREE_TRIM_FRACTION,
             drive_mps: 0.0,
+            drive_lean_deg: 0.0,
             integral: 0.0,
             elapsed_s: 0.0,
             calm_s: 0.0,
@@ -78,6 +88,7 @@ impl Controller {
 
     pub fn reset(&mut self) {
         self.drive_mps = 0.0;
+        self.drive_lean_deg = 0.0;
         self.integral = 0.0;
         self.elapsed_s = 0.0;
         self.calm_s = 0.0;
@@ -114,9 +125,15 @@ impl Controller {
         };
         self.trim_deg =
             (self.trim_deg - learning * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
+        self.drive_lean_deg = if driving {
+            (self.drive_lean_deg + DRIVE_KI * (self.drive_mps - wheel_speed_mps) * dt)
+                .clamp(-MAX_DRIVE_LEAN_DEG, MAX_DRIVE_LEAN_DEG)
+        } else {
+            self.drive_lean_deg * DRIVE_LEAN_RELEASE_S / (DRIVE_LEAN_RELEASE_S + dt)
+        };
         let lean = (-g.kv * (wheel_speed_mps - self.drive_mps) - g.kx * position_m)
             .clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
-        let error = angle_deg - (self.trim_deg + lean);
+        let error = angle_deg - (self.trim_deg + lean + self.drive_lean_deg);
         self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);
         (g.kp * error + g.kd * rate_dps + self.integral).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS)
     }
@@ -206,6 +223,23 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn driving_leans_further_while_stalled_and_lets_go_after() {
+        let mut c = Controller::new(INITIAL_GAINS, 0.0);
+        c.drive_mps = 0.15;
+        // Stalled: upright and not moving although asked to.
+        for _ in 0..200 {
+            c.update(0.0, 0.0, 0.0, 0.0, 0.005);
+        }
+        assert!(c.drive_lean_deg > 0.8, "{}", c.drive_lean_deg);
+        c.drive_mps = 0.0;
+        for _ in 0..300 {
+            c.update(0.0, 0.0, 0.0, 0.0, 0.005);
+        }
+        assert!(c.drive_lean_deg < 0.01, "{}", c.drive_lean_deg);
+        assert_eq!(c.trim_deg, 0.0);
+    }
 
     #[test]
     fn a_push_does_not_move_the_balance_point() {

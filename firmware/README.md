@@ -153,7 +153,12 @@ point error of e degrees shows up as a speed error of about e/6 m/s.
 
     tools/robot.py console --seconds 8 --drive 2:1.5:0.15:0 --log drive.log
 
-Tested in the simulation only.
+The first real move (0.15 m/s for 1.5 s, `../data/balance-drive-1.csv`) covered
+only about 4 cm during the command: the 0.9 degree lean it asked for did not
+overcome friction and gear slack. While driving, extra lean now builds up at
+6 degrees per metre the robot falls behind, up to 3 degrees, and is released
+within a fraction of a second afterwards. In simulation 3 s at 0.2 m/s covers
+about 0.78 m. Not yet tried on the robot.
 
 ## Untethered runs (2026-12-04)
 
