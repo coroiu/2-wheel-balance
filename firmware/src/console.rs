@@ -4,11 +4,12 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The authenticated network client, which receives telemetry.
-pub static NETWORK_CLIENT: Mutex<Option<TcpStream>> = Mutex::new(None);
+/// The authenticated network client, which receives telemetry. Shared rather
+/// than cloned: lwIP sockets cannot be duplicated.
+pub static NETWORK_CLIENT: Mutex<Option<Arc<TcpStream>>> = Mutex::new(None);
 
 /// Command lines from the serial port. The sender lets other sources add theirs.
 pub fn commands() -> anyhow::Result<(SyncSender<String>, Receiver<String>)> {
@@ -54,7 +55,8 @@ pub fn telemetry() -> anyhow::Result<SyncSender<String>> {
                 let _ = out.flush();
                 if let Ok(mut client) = NETWORK_CLIENT.lock() {
                     if let Some(stream) = client.as_mut() {
-                        if stream.write_all(format!("{line}\n").as_bytes()).is_err() {
+                        let mut writer: &TcpStream = stream;
+                        if writer.write_all(format!("{line}\n").as_bytes()).is_err() {
                             *client = None;
                         }
                     }

@@ -11,6 +11,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::SyncSender;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -139,13 +140,14 @@ fn control_session(stream: TcpStream, commands: &SyncSender<String>) -> anyhow::
     stream.set_read_timeout(Some(HEARTBEAT))?;
     stream.set_write_timeout(Some(Duration::from_millis(200)))?;
     stream.set_nodelay(true)?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let stream = Arc::new(stream);
+    let mut reader = BufReader::new(&*stream);
     anyhow::ensure!(
         read_line(&mut reader).is_some_and(|line| line == format!("auth {TOKEN}")),
         "wrong token"
     );
     if let Ok(mut client) = NETWORK_CLIENT.lock() {
-        *client = Some(stream);
+        *client = Some(stream.clone());
     }
     while let Some(line) = read_line(&mut reader) {
         if line != "ping" {
@@ -163,7 +165,7 @@ fn control_session(stream: TcpStream, commands: &SyncSender<String>) -> anyhow::
 fn serve_updates(listener: TcpListener) {
     for mut stream in listener.incoming().flatten() {
         UPDATING.store(true, SeqCst);
-        match receive_update(&mut stream) {
+        match receive_update(&stream) {
             Ok(()) => {
                 let _ = stream.write_all(b"ok, restarting\n");
                 drop(stream);
@@ -179,9 +181,9 @@ fn serve_updates(listener: TcpListener) {
     }
 }
 
-fn receive_update(stream: &mut TcpStream) -> anyhow::Result<()> {
+fn receive_update(stream: &TcpStream) -> anyhow::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut reader = BufReader::new(&*stream);
     let header = read_line(&mut reader).ok_or_else(|| anyhow::anyhow!("no header"))?;
     let mut words = header.split(' ');
     anyhow::ensure!(
