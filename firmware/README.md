@@ -163,7 +163,10 @@ but coasted on to 0.67 m (`../data/balance-drive-2.csv`), so the extra lean now
 also brakes after driving, until the wheels are nearly still or for 2 s. With
 that it covered 0.16 m during the command and 0.42 m by the end, but the same
 move backward only reached -0.05 m/s (`../data/balance-drive-4.csv`), so the
-extra lean now builds twice as fast (12 degrees per metre, `drivegain`).
+extra lean now builds twice as fast (12 degrees per metre, `drivegain`), which
+reached -0.12 m/s (`../data/balance-drive-5.csv`). A 1 s turn at 0.08 m/s moved
+the wheels only 0.019 m apart and back (`../data/balance-turn-1.csv`), so a
+turn that falls short is now pushed harder (`turngain`).
 
 ## Untethered runs (2026-12-04)
 

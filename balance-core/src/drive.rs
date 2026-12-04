@@ -10,9 +10,15 @@ pub const MAX_TURN_MPS: f32 = 0.2;
 pub const REQUEST_LIFETIME_S: f32 = 0.4;
 const DRIVE_SLEW_MPS2: f32 = 0.5;
 const TURN_SLEW_MPS2: f32 = 1.0;
+/// Extra turn per second for each m/s the wheels fall short. Turning has to
+/// overcome gear slack and tyre scrub, which the plain command does not.
+pub const TURN_KI: f32 = 5.0;
+const MAX_TURN_BOOST_MPS: f32 = 0.5;
 
-#[derive(Default)]
 pub struct Drive {
+    /// See `TURN_KI`.
+    pub turn_ki: f32,
+    boost_mps: f32,
     wanted_speed: f32,
     wanted_turn: f32,
     remaining_s: f32,
@@ -20,6 +26,20 @@ pub struct Drive {
     pub speed_mps: f32,
     /// Turning now. Positive turns right: the left wheel runs faster.
     pub turn_mps: f32,
+}
+
+impl Default for Drive {
+    fn default() -> Self {
+        Self {
+            turn_ki: TURN_KI,
+            boost_mps: 0.0,
+            wanted_speed: 0.0,
+            wanted_turn: 0.0,
+            remaining_s: 0.0,
+            speed_mps: 0.0,
+            turn_mps: 0.0,
+        }
+    }
 }
 
 fn approach(value: f32, wanted: f32, step: f32) -> f32 {
@@ -35,7 +55,10 @@ impl Drive {
 
     /// Forgets everything at once.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            turn_ki: self.turn_ki,
+            ..Self::default()
+        };
     }
 
     pub fn update(&mut self, dt: f32) {
@@ -46,6 +69,19 @@ impl Drive {
         }
         self.speed_mps = approach(self.speed_mps, self.wanted_speed, DRIVE_SLEW_MPS2 * dt);
         self.turn_mps = approach(self.turn_mps, self.wanted_turn, TURN_SLEW_MPS2 * dt);
+    }
+
+    /// The turn to hand to `wheel_duties`: the request, pushed harder while the
+    /// wheels fall short of it.
+    pub fn boosted_turn(&mut self, measured_turn_mps: f32, dt: f32) -> f32 {
+        if self.turn_mps == 0.0 {
+            self.boost_mps = 0.0;
+        } else {
+            self.boost_mps = (self.boost_mps
+                + self.turn_ki * (self.turn_mps - measured_turn_mps) * dt)
+                .clamp(-MAX_TURN_BOOST_MPS, MAX_TURN_BOOST_MPS);
+        }
+        self.turn_mps + self.boost_mps
     }
 
     pub fn is_active(&self) -> bool {
@@ -105,6 +141,20 @@ mod tests {
         // No more requests.
         run(&mut d, 1.5);
         assert!(!d.is_active());
+    }
+
+    #[test]
+    fn a_stuck_turn_is_pushed_harder_until_released() {
+        let mut d = Drive::default();
+        d.request(0.0, 0.1);
+        let mut turn = 0.0;
+        for _ in 0..60 {
+            d.update(0.005);
+            turn = d.boosted_turn(0.0, 0.005);
+        }
+        assert!(turn > 0.2, "{turn}");
+        run(&mut d, 1.0);
+        assert_eq!(d.boosted_turn(0.0, 0.005), 0.0);
     }
 
     #[test]
