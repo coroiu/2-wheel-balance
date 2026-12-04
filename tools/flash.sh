@@ -19,7 +19,7 @@ case "$1" in
     echo "waiting for the restart"
     sleep 18
     ../tools/robot.py ${2:+--host "$2"} console --seconds 3 --send 0.5:version |
-      grep -m1 '^# version' || echo "no version reported: rolled back or offline"
+      grep '^# version' || echo "no version reported: rolled back or offline"
     echo "expected: $(git describe --always --dirty)"
     ;;
   *)
