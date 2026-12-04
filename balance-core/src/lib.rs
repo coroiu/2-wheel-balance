@@ -8,5 +8,7 @@ pub mod drive;
 pub mod encoder;
 pub mod motor;
 pub mod odometry;
+pub mod outbox;
 pub mod ramp;
+pub mod remote;
 pub mod tilt;
