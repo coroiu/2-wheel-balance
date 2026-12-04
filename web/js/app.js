@@ -3,7 +3,7 @@
 import { bleAvailable, openBle } from './ble.js';
 import { openDemo } from './demo.js';
 import {
-  AXIS, BUTTON_NAMES, DEFAULTS, DriveRepeater, GamepadMapper, choosePad, readPad, padCommand,
+  AXIS, BUTTON, BUTTON_NAMES, DEFAULTS, DriveRepeater, GamepadMapper, choosePad, readPad, padCommand,
 } from './gamepad.js';
 import { RobotLink } from './link.js';
 import { driveLine } from './protocol.js';
@@ -273,6 +273,10 @@ function renderPad() {
   $('nonstandard-label').hidden = !pad || pad.standard;
   Array.from($('buttons').children).forEach((chip, i) => {
     chip.classList.toggle('down', Boolean(pad?.buttons[i]));
+    // Triggers are analog: show how far they are pressed.
+    if (i === BUTTON.LT || i === BUTTON.RT) {
+      chip.textContent = `${i} ${BUTTON_NAMES[i]} ${(pad?.values[i] ?? 0).toFixed(2)}`;
+    }
   });
   $('axes').textContent = (pad?.axes ?? []).map((v, i) => `${i}:${v.toFixed(2)}`).join('  ');
   const dot = (id, x, y) => {

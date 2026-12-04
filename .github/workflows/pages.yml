@@ -33,6 +33,12 @@ jobs:
       - uses: actions/checkout@v7
       # Only what the page needs.
       - run: mkdir _site && cp -r web/index.html web/style.css web/js _site/
+      # Browsers cache the files for ten minutes. Naming each by commit keeps a
+      # new page from running old code, and the page shows which one it is.
+      - run: |
+          version=${GITHUB_SHA::7}
+          sed -i "s|\.js'|.js?v=$version'|g" _site/js/*.js
+          sed -i "s|js/app\.js\"|js/app.js?v=$version\"|; s|style\.css\"|style.css?v=$version\"|; s|>dev</span>|>$version</span>|" _site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
