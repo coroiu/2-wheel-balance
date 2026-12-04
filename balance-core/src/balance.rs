@@ -86,6 +86,7 @@ pub enum State {
 pub struct Supervisor {
     state: State,
     elapsed_s: f32,
+    run_limit_s: Option<f32>,
 }
 
 pub const ARM_WINDOW_DEG: f32 = 4.0;
@@ -98,6 +99,7 @@ impl Default for Supervisor {
         Self {
             state: State::Disarmed,
             elapsed_s: 0.0,
+            run_limit_s: Some(MAX_RUN_S),
         }
     }
 }
@@ -105,6 +107,11 @@ impl Default for Supervisor {
 impl Supervisor {
     pub fn state(&self) -> State {
         self.state
+    }
+
+    /// `None` lets a run go on until something else stops it.
+    pub fn set_run_limit(&mut self, limit_s: Option<f32>) {
+        self.run_limit_s = limit_s;
     }
 
     pub fn arm(&mut self) {
@@ -136,10 +143,10 @@ impl Supervisor {
             }
             State::Running => {
                 self.elapsed_s += dt;
-                if error_deg.is_nan()
-                    || error_deg.abs() >= TRIP_ANGLE_DEG
-                    || self.elapsed_s >= MAX_RUN_S
-                {
+                let expired = self
+                    .run_limit_s
+                    .is_some_and(|limit| self.elapsed_s >= limit);
+                if error_deg.is_nan() || error_deg.abs() >= TRIP_ANGLE_DEG || expired {
                     self.disarm();
                 }
             }
@@ -167,5 +174,16 @@ mod tests {
         assert_eq!(s.update(1.0, 0.3), State::Waiting);
         assert_eq!(s.update(1.0, 0.3), State::Running);
         assert_eq!(s.update(f32::NAN, 0.005), State::Disarmed);
+    }
+
+    #[test]
+    fn run_limit_is_optional() {
+        for (limit, expected) in [(Some(1.0), State::Disarmed), (None, State::Running)] {
+            let mut s = Supervisor::default();
+            s.set_run_limit(limit);
+            s.arm();
+            s.update(0.0, 1.0);
+            assert_eq!(s.update(0.0, 1000.0), expected);
+        }
     }
 }

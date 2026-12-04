@@ -2,7 +2,8 @@
 """Talk to the robot over Wi-Fi. Standard library only.
 
     tools/robot.py find
-    tools/robot.py console --seconds 60 --send 2:session --log run.log
+    tools/robot.py run                      # balance until Ctrl-C
+    tools/robot.py console --seconds 60 --send "2:session 55" --log run.log
     tools/robot.py update image.bin
 
 --send takes SECONDS:COMMAND. The robot stops when the console disconnects.
@@ -40,21 +41,28 @@ def console(host, args):
     with socket.create_connection((host, CONTROL_PORT), timeout=5) as s:
         s.sendall(f"auth {token()}\n".encode())
         start = ping = time.time()
-        while time.time() - start < args.seconds:
-            if queue and time.time() - start >= queue[0][0]:
-                s.sendall((queue.pop(0)[1] + "\n").encode())
-            if time.time() - ping >= 0.5:
-                s.sendall(b"ping\n")
-                ping = time.time()
-            if select.select([s], [], [], 0.05)[0]:
-                data = s.recv(4096)
-                if not data:
-                    sys.exit("robot closed the connection")
-                if log:
-                    log.write(data)
-                sys.stdout.buffer.write(data)
-                sys.stdout.flush()
-        s.sendall(b"stop\n")
+        try:
+            while time.time() - start < args.seconds:
+                if queue and time.time() - start >= queue[0][0]:
+                    s.sendall((queue.pop(0)[1] + "\n").encode())
+                if time.time() - ping >= 0.5:
+                    s.sendall(b"ping\n")
+                    ping = time.time()
+                if select.select([s], [], [], 0.05)[0]:
+                    data = s.recv(4096)
+                    if not data:
+                        sys.exit("robot closed the connection")
+                    if log:
+                        log.write(data)
+                    sys.stdout.buffer.write(data)
+                    sys.stdout.flush()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            try:
+                s.sendall(b"stop\n")
+            except OSError:
+                pass
 
 def update(host, path):
     image = open(path, "rb").read()
@@ -69,6 +77,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--host")
 commands = parser.add_subparsers(dest="command", required=True)
 commands.add_parser("find")
+r = commands.add_parser("run")
+r.add_argument("--log")
 c = commands.add_parser("console")
 c.add_argument("--seconds", type=float, default=10)
 c.add_argument("--send", action="append", default=[])
@@ -78,6 +88,9 @@ args = parser.parse_args()
 
 if args.command == "find":
     print(find())
+elif args.command == "run":
+    args.seconds, args.send = float("inf"), ["0:session"]
+    console(args.host or find(), args)
 elif args.command == "console":
     console(args.host or find(), args)
 else:

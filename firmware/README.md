@@ -10,7 +10,8 @@ cargo run --release --bin imu-readout      # build, flash over USB, monitor
 ../tools/serial.py /dev/cu.usbserial-XXXX --seconds 10
 ../tools/flash.sh usb /dev/cu.usbserial-XXXX   # install balance with OTA slots
 ../tools/flash.sh wifi                         # update balance over Wi-Fi
-../tools/robot.py console --send 2:session --seconds 60
+../tools/robot.py run                          # balance until Ctrl-C
+../tools/robot.py console --send "2:session 55" --seconds 60
 ```
 
 Tools: `cargo install espup espflash ldproxy`, then `espup install --targets esp32`.
@@ -97,8 +98,22 @@ earlier version of `balance-core/tests/simulation.rs`, tilt PD without it fell.
 The current gains keep all tested plant variants up in simulation. The pendulum
 length, motor lag and friction under load are still guesses.
 
-`balance` stops itself beyond 35 degrees of tilt, 1.5 m of travel or 120 s, and
-caps duty at 0.6 until told otherwise (`limit`).
+`balance` stops itself beyond 35 degrees of tilt or 1.5 m of travel, and caps
+duty at 0.6 until told otherwise (`limit`). `arm` and `session <seconds>` also
+limit each run to 120 s; `session` without a duration, and the button, do not.
+
+## Button and LED
+
+The Feather's user button starts a session, or stops whatever is armed.
+
+| LED    | Meaning                               |
+|--------|---------------------------------------|
+| off    | idle                                  |
+| blue   | calibrating the gyro, do not touch    |
+| yellow | armed: stand it upright to engage     |
+| green  | motors live                           |
+| purple | receiving new firmware                |
+| red    | IMU fault                             |
 
 The original flash contents are backed up outside the repo, in
 `~/code/2-wheel-balance-backup/`. Restore with

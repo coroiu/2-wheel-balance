@@ -183,7 +183,7 @@ fn serve_updates(listener: TcpListener) {
 
 fn receive_update(stream: &TcpStream) -> anyhow::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut reader = BufReader::new(&*stream);
+    let mut reader = BufReader::new(stream);
     let header = read_line(&mut reader).ok_or_else(|| anyhow::anyhow!("no header"))?;
     let mut words = header.split(' ');
     anyhow::ensure!(

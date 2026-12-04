@@ -1,17 +1,21 @@
 //! Wiring of the robot (Adafruit Feather ESP32 V2).
 
-use esp_idf_svc::hal::gpio::{AnyOutputPin, Output, PinDriver};
+use esp_idf_svc::hal::gpio::{AnyOutputPin, Input, Output, PinDriver, Pull};
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::ledc::{config::TimerConfig, LedcDriver, LedcTimerDriver, Resolution};
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::FromValueType;
 
+use crate::led::{Status, StatusLed};
 use crate::motors::{Decay, Motor, Motors};
 
 pub const DEFAULT_PWM_HZ: u32 = 20_000;
 
 pub struct Board {
+    pub led: StatusLed,
+    /// The user button, low while pressed.
+    pub button: PinDriver<'static, Input>,
     /// Taken by `net::start`.
     pub modem: Option<Modem<'static>>,
     pub i2c: I2cDriver<'static>,
@@ -58,7 +62,14 @@ impl Board {
         let config = I2cConfig::new().baudrate(400.kHz().into());
         let i2c = I2cDriver::new(p.i2c0, pins.gpio22, pins.gpio20, &config)?;
 
+        let mut led = StatusLed::new(pins.gpio0)?;
+        led.show(Status::Idle)?;
+        // GPIO38 has an external pull-up on the board and no internal ones.
+        let button = PinDriver::input(pins.gpio38, Pull::Floating)?;
+
         Ok(Self {
+            led,
+            button,
             modem: Some(p.modem),
             i2c,
             motors,
