@@ -37,6 +37,7 @@ impl Board {
                 esp_idf_svc::sys::periph_module_t_PERIPH_LEDC_MODULE,
             );
         }
+        settle_pwm();
         let p = Peripherals::take()?;
         let pins = p.pins;
 
@@ -44,10 +45,14 @@ impl Board {
             .frequency(DEFAULT_PWM_HZ.Hz())
             .resolution(Resolution::Bits11);
         let timer = std::sync::Arc::new(LedcTimerDriver::new(p.ledc.timer0, &config)?);
+        settle_pwm();
         macro_rules! channel {
             ($channel:ident, $pin:ident) => {{
-                let mut driver = LedcDriver::new(p.ledc.$channel, timer.clone(), pins.$pin)?;
-                driver.set_duty(0)?;
+                // Starts at zero duty. Do not update it again straight away:
+                // two updates within one PWM period can leave the ESP32 waiting
+                // forever for the first to take effect.
+                let driver = LedcDriver::new(p.ledc.$channel, timer.clone(), pins.$pin)?;
+                settle_pwm();
                 driver
             }};
         }
@@ -87,4 +92,9 @@ impl Board {
             _i2c_power: i2c_power,
         })
     }
+}
+
+/// Lets the PWM hardware run for many periods after a change.
+fn settle_pwm() {
+    std::thread::sleep(std::time::Duration::from_millis(3));
 }

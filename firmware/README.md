@@ -136,6 +136,12 @@ A software restart or panic does not reset the PWM hardware, which could keep
 driving the motors and used to hang the next boot. `Board::take` resets it
 first. After that fix, 8 restarts and 4 network updates ran without a fault.
 
+A second startup hang showed up with a later build: after some network updates
+it stuck in the first duty update after configuring a PWM channel (interrupt
+watchdog), and rolled back. `Board::take` no longer updates a channel straight
+after configuring it and pauses 3 ms between setup steps. After that, 7 network
+updates and 4 restarts ran without a fault.
+
 ## Driving
 
 `drive <speed> <turn>` in m/s, limited to 0.4 and 0.2 (`balance-core/src/drive.rs`).
