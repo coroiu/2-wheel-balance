@@ -1,4 +1,23 @@
-//! Compensation for motor friction.
+//! From wheel speed command to motor duty.
+
+/// Extrapolated from ramps up to 0.30 duty with the wheels in the air: about
+/// 1200 counts per second at 0.30. Lower under load and on a flatter battery.
+pub const TOP_SPEED_MPS: f32 = 2.2;
+
+/// Measured with the wheels in the air.
+pub const FREE_FRICTION: Compensation = Compensation {
+    kinetic_duty: 0.025,
+    smoothing: 0.02,
+};
+
+/// Extra drive per unit of speed error.
+const SPEED_GAIN: f32 = 0.5;
+
+/// Duty that should make the wheels run at `target` m/s.
+pub fn speed_duty(compensation: &Compensation, target_mps: f32, measured_mps: f32) -> f32 {
+    let drive = target_mps + SPEED_GAIN * (target_mps - measured_mps);
+    compensation.duty(drive / TOP_SPEED_MPS)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Compensation {

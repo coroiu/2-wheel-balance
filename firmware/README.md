@@ -68,16 +68,23 @@ Forward (positive tilt) is away from the "DANKY" label.
 - Encoders: a handful of invalid transitions in one of the first runs, none in
   the batch. Forward counts up on the left and down on the right.
 - Data: `../data/ramp-*.csv`. Not yet measured under load.
+- Ten hand turns gave 4082 (left) and 4088 (right) counts: 408.5 per
+  revolution. Wheel diameter 68.5 mm.
+- Extrapolated top speed with no load: about 2.2 m/s.
 - The old `src/wheel.cpp` copies channel A into the previous B reading, which
   would corrupt its direction detection.
 
 ## Controller
 
-A DC motor command mostly sets wheel speed, but catching a fall takes
-acceleration, so the integral of tilt error (`ka`) is a main term. In
-`balance-core/tests/simulation.rs`, tilt PD without it fell. The plant there is
-guessed. With a 0.7 m/s top speed some plant variants still fall, so retune
-after measuring the motors.
+The controller outputs a wheel speed, and the motor duty follows from the
+measured top speed, friction compensation and encoder feedback. Catching a fall
+takes acceleration, so the integral of tilt error (`ka`) is a main term: in an
+earlier version of `balance-core/tests/simulation.rs`, tilt PD without it fell.
+The current gains keep all tested plant variants up in simulation. The pendulum
+length, motor lag and friction under load are still guesses.
+
+`balance` stops itself beyond 35 degrees of tilt, 1.5 m of travel or 30 s, and
+caps duty at 0.6 until told otherwise (`limit`).
 
 The original flash contents are backed up outside the repo, in
 `~/code/2-wheel-balance-backup/`. Restore with

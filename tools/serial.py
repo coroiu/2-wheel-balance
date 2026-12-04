@@ -36,7 +36,7 @@ if args.reset:
     termios.tcflush(fd, termios.TCIFLUSH)
     modem_lines(CLEAR, RTS)
 
-log = open(args.log, "wb") if args.log else None
+log = open(args.log, "wb", buffering=0) if args.log else None  # survives being killed
 start = time.time()
 try:
     while time.time() - start < args.seconds:

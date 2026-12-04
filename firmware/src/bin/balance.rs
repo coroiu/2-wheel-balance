@@ -1,18 +1,24 @@
 //! Balance controller. Starts disarmed.
 //!
-//! Commands: `arm`, `stop`, `gains <kp> <kd> <ka> <kv> <ki>`, `trim <deg>`,
-//! `friction <duty> <smoothing>`. After `arm`, hold the robot upright until the
+//! Commands: `arm`, `stop`, `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
+//! `friction <duty> <smoothing>`, `limit <duty>`. After `arm`, hold the robot upright until the
 //! motors engage.
 
 use std::time::{Duration, Instant};
 
 use balance_core::balance::{Controller, Gains, State, Supervisor, INITIAL_GAINS};
-use balance_core::motor::Compensation;
+use balance_core::motor::{speed_duty, Compensation, FREE_FRICTION};
+use balance_core::odometry::Odometry;
 use balance_core::tilt::{accel_angle_deg, ComplementaryFilter, FILTER_TIME_CONSTANT_S};
 use balance_firmware::board::Board;
+use balance_firmware::encoders;
 use balance_firmware::{console, lsm9ds1};
 
 const PERIOD: Duration = Duration::from_millis(5);
+/// Stop if the robot gets this far from where it started.
+const MAX_TRAVEL_M: f32 = 1.5;
+/// Duty cap for early trials; raise with `limit`.
+const INITIAL_DUTY_LIMIT: f32 = 0.6;
 /// Where the robot was held when it felt balanced, within a degree or two.
 const INITIAL_TRIM_DEG: f32 = 0.5;
 
@@ -30,6 +36,7 @@ fn main() -> anyhow::Result<()> {
     let mut board = Board::take()?;
     lsm9ds1::init(&mut board.i2c)?;
 
+    encoders::start()?;
     let bias = lsm9ds1::calibrate_gyro(&mut board.i2c)?;
 
     let commands = console::commands()?;
@@ -39,15 +46,15 @@ fn main() -> anyhow::Result<()> {
     let mut filter = ComplementaryFilter::new(FILTER_TIME_CONSTANT_S);
     let mut controller = Controller::new(INITIAL_GAINS, INITIAL_TRIM_DEG);
     let mut supervisor = Supervisor::default();
-    let mut compensation = Compensation {
-        kinetic_duty: 0.10,
-        smoothing: 0.03,
-    };
+    let mut compensation = FREE_FRICTION;
+    let mut duty_limit = INITIAL_DUTY_LIMIT;
+    let mut odometry = Odometry::default();
     let mut last = Instant::now();
     let mut next = last;
     let mut count = 0u32;
     let mut max_dt = 0.0f32;
-    let _ = telemetry.send("state,angle,rate,command,duty,trim,speed,max_dt_ms".into());
+    let _ = telemetry
+        .send("state,angle,rate,target_mps,duty,trim,speed_mps,position_m,max_dt_ms".into());
 
     loop {
         while let Ok(line) = commands.try_recv() {
@@ -58,12 +65,25 @@ fn main() -> anyhow::Result<()> {
                     controller.reset();
                     supervisor.arm();
                 }
-                Some((&"gains", rest)) => match parse::<5>(rest) {
-                    Some([kp, kd, ka, kv, ki]) => controller.gains = Gains { kp, kd, ka, kv, ki },
+                Some((&"gains", rest)) => match parse::<6>(rest) {
+                    Some([kp, kd, ka, kv, ki, kx]) => {
+                        controller.gains = Gains {
+                            kp,
+                            kd,
+                            ka,
+                            kv,
+                            ki,
+                            kx,
+                        }
+                    }
                     None => accepted = false,
                 },
                 Some((&"trim", rest)) => match parse::<1>(rest) {
                     Some([trim]) => controller.trim_deg = trim.clamp(-10.0, 10.0),
+                    None => accepted = false,
+                },
+                Some((&"limit", rest)) => match parse::<1>(rest) {
+                    Some([limit]) => duty_limit = limit.clamp(0.0, 1.0),
                     None => accepted = false,
                 },
                 Some((&"friction", rest)) => match parse::<2>(rest) {
@@ -105,14 +125,26 @@ fn main() -> anyhow::Result<()> {
         let rate = lsm9ds1::tilt_rate(g, bias);
         let angle = filter.update(rate, accel_angle_deg(a[0], a[2]), dt);
 
+        // The right encoder counts down going forward.
+        let counts = (encoders::LEFT.counts().position - encoders::RIGHT.counts().position) as f32;
+        odometry.update(counts / 2.0, angle, dt);
+
         let before = supervisor.state();
-        let state = supervisor.update(angle - controller.trim_deg, dt);
-        let (command, duty) = if state == State::Running {
-            if before != State::Running {
-                controller.reset();
-            }
-            let command = controller.update(angle, rate, dt);
-            (command, compensation.duty(command))
+        let mut state = supervisor.update(angle - controller.trim_deg, dt);
+        if state == State::Running && before != State::Running {
+            controller.reset();
+            odometry.reset_position();
+        }
+        if state == State::Running && odometry.position_m.abs() > MAX_TRAVEL_M {
+            supervisor.disarm();
+            state = State::Disarmed;
+            let _ = telemetry.try_send("# stopped: travelled too far".into());
+        }
+        let (target, duty) = if state == State::Running {
+            let target =
+                controller.update(angle, rate, odometry.speed_mps, odometry.position_m, dt);
+            let duty = speed_duty(&compensation, target, odometry.speed_mps);
+            (target, duty.clamp(-duty_limit, duty_limit))
         } else {
             (0.0, 0.0)
         };
@@ -125,9 +157,10 @@ fn main() -> anyhow::Result<()> {
         count += 1;
         if count % 10 == 0 {
             let _ = telemetry.try_send(format!(
-                "{state:?},{angle:.2},{rate:.2},{command:.3},{duty:.3},{:.2},{:.3},{:.2}",
+                "{state:?},{angle:.2},{rate:.2},{target:.3},{duty:.3},{:.2},{:.3},{:.3},{:.2}",
                 controller.trim_deg,
-                controller.speed_estimate,
+                odometry.speed_mps,
+                odometry.position_m,
                 max_dt * 1000.0
             ));
             max_dt = 0.0;

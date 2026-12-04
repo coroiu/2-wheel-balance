@@ -6,5 +6,6 @@
 pub mod balance;
 pub mod encoder;
 pub mod motor;
+pub mod odometry;
 pub mod ramp;
 pub mod tilt;

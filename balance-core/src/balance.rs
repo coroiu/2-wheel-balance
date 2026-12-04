@@ -1,35 +1,36 @@
-//! Balance controller without wheel feedback.
+//! Balance controller. Outputs a wheel speed.
 //!
-//! A DC motor command mostly sets wheel speed, but catching a fall takes wheel
+//! The motors are close to speed sources, but catching a fall takes wheel
 //! acceleration. The integral of the tilt error is therefore a main term, not a
 //! slow correction: tilt PD alone cannot hold even a constant lean.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Gains {
-    /// Command per degree of tilt error.
+    /// m/s per degree of tilt error.
     pub kp: f32,
-    /// Command per degree per second.
+    /// m/s per degree per second.
     pub kd: f32,
-    /// Command per degree-second of accumulated tilt error.
+    /// m/s per degree-second of accumulated tilt error.
     pub ka: f32,
-    /// Degrees of target lean per unit of estimated speed.
+    /// Degrees of target lean per m/s of wheel speed.
     pub kv: f32,
-    /// Degrees per second of trim change per unit of estimated speed.
+    /// Degrees per second of trim change per m/s of wheel speed.
     pub ki: f32,
+    /// Degrees of target lean per metre from the starting point.
+    pub kx: f32,
 }
 
-/// Starting values from the simulation in `tests/simulation.rs`. Not tuned on
-/// the robot.
+/// From the search in `tests/simulation.rs`. Not tuned on the robot.
 pub const INITIAL_GAINS: Gains = Gains {
     kp: 0.06,
     kd: 0.003,
     ka: 0.45,
-    kv: 10.0,
-    ki: 1.0,
+    kv: 6.0,
+    ki: 2.0,
+    kx: 0.0,
 };
 
-/// The motor speed lags the command by roughly this long.
-const SPEED_TIME_CONSTANT_S: f32 = 0.1;
+pub const MAX_SPEED_MPS: f32 = 1.5;
 const MAX_TRIM_DEG: f32 = 10.0;
 const MAX_LEAN_DEG: f32 = 6.0;
 
@@ -37,9 +38,7 @@ pub struct Controller {
     pub gains: Gains,
     /// Estimated balance point.
     pub trim_deg: f32,
-    /// Low-passed command, standing in for wheel speed.
-    pub speed_estimate: f32,
-    /// Contribution of the integrated tilt error to the command.
+    /// Contribution of the integrated tilt error to the output.
     integral: f32,
 }
 
@@ -48,27 +47,30 @@ impl Controller {
         Self {
             gains,
             trim_deg,
-            speed_estimate: 0.0,
             integral: 0.0,
         }
     }
 
     pub fn reset(&mut self) {
-        self.speed_estimate = 0.0;
         self.integral = 0.0;
     }
 
-    pub fn update(&mut self, angle_deg: f32, rate_dps: f32, dt: f32) -> f32 {
-        self.trim_deg = (self.trim_deg - self.gains.ki * self.speed_estimate * dt)
-            .clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
-        let lean = (-self.gains.kv * self.speed_estimate).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
+    /// Returns the wheel speed to drive at, in m/s.
+    pub fn update(
+        &mut self,
+        angle_deg: f32,
+        rate_dps: f32,
+        wheel_speed_mps: f32,
+        position_m: f32,
+        dt: f32,
+    ) -> f32 {
+        let g = self.gains;
+        self.trim_deg =
+            (self.trim_deg - g.ki * wheel_speed_mps * dt).clamp(-MAX_TRIM_DEG, MAX_TRIM_DEG);
+        let lean = (-g.kv * wheel_speed_mps - g.kx * position_m).clamp(-MAX_LEAN_DEG, MAX_LEAN_DEG);
         let error = angle_deg - (self.trim_deg + lean);
-        self.integral = (self.integral + self.gains.ka * error * dt).clamp(-1.0, 1.0);
-        let command =
-            (self.gains.kp * error + self.gains.kd * rate_dps + self.integral).clamp(-1.0, 1.0);
-        self.speed_estimate +=
-            (command - self.speed_estimate) * (dt / (SPEED_TIME_CONSTANT_S + dt));
-        command
+        self.integral = (self.integral + g.ka * error * dt).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS);
+        (g.kp * error + g.kd * rate_dps + self.integral).clamp(-MAX_SPEED_MPS, MAX_SPEED_MPS)
     }
 }
 
@@ -153,7 +155,7 @@ mod tests {
     #[test]
     fn leaning_forward_drives_forward() {
         let mut c = Controller::new(INITIAL_GAINS, 0.0);
-        assert!(c.update(5.0, 0.0, 0.005) > 0.0);
+        assert!(c.update(5.0, 0.0, 0.0, 0.0, 0.005) > 0.0);
     }
 
     #[test]
