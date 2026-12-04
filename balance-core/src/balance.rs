@@ -91,7 +91,7 @@ pub struct Supervisor {
 pub const ARM_WINDOW_DEG: f32 = 4.0;
 pub const ARM_HOLD_S: f32 = 0.5;
 pub const TRIP_ANGLE_DEG: f32 = 35.0;
-pub const MAX_RUN_S: f32 = 30.0;
+pub const MAX_RUN_S: f32 = 120.0;
 
 impl Default for Supervisor {
     fn default() -> Self {

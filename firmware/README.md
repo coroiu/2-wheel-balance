@@ -83,7 +83,7 @@ earlier version of `balance-core/tests/simulation.rs`, tilt PD without it fell.
 The current gains keep all tested plant variants up in simulation. The pendulum
 length, motor lag and friction under load are still guesses.
 
-`balance` stops itself beyond 35 degrees of tilt, 1.5 m of travel or 30 s, and
+`balance` stops itself beyond 35 degrees of tilt, 1.5 m of travel or 120 s, and
 caps duty at 0.6 until told otherwise (`limit`).
 
 The original flash contents are backed up outside the repo, in
@@ -95,6 +95,15 @@ The original flash contents are backed up outside the repo, in
 Held in the air with speed proportional to tilt, both wheels chased the fall
 both ways, and measured wheel speed followed the target
 (`../data/balance-direction-check-air.csv`).
+
+## First floor runs (2026-12-04)
+
+With the simulation gains, starting trim 0.5 and duty capped at 0.6, telemetry
+shows two runs of 24 s and 29 s (`../data/balance-floor-1.csv`). The first
+ended at the travel limit after drifting back while the trim adapted; the second
+ended when the two-minute session expired. Trim settled near 4.5 degrees, tilt
+stayed within about 1 degree of it, and duty stayed under 0.25. How much the
+cable or hands helped has not been confirmed.
 
 ## Not yet verified on the robot
 

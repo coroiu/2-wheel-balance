@@ -1,6 +1,6 @@
 //! Balance controller. Starts disarmed.
 //!
-//! Commands: `arm`, `session` (re-arm after every stop for two minutes), `stop`, `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
+//! Commands: `arm`, `session` (re-arm after every stop for five minutes), `stop`, `gains <kp> <kd> <ka> <kv> <ki> <kx>`, `trim <deg>`,
 //! `friction <duty> <smoothing>`, `limit <duty>`. After `arm`, hold the robot upright until the
 //! motors engage.
 
@@ -15,15 +15,15 @@ use balance_firmware::encoders;
 use balance_firmware::{console, lsm9ds1};
 
 const PERIOD: Duration = Duration::from_millis(5);
-const SESSION: Duration = Duration::from_secs(120);
+const SESSION: Duration = Duration::from_secs(300);
 /// Pause before re-arming within a session.
 const REARM_DELAY: Duration = Duration::from_secs(2);
 /// Stop if the robot gets this far from where it started.
 const MAX_TRAVEL_M: f32 = 1.5;
 /// Duty cap for early trials; raise with `limit`.
 const INITIAL_DUTY_LIMIT: f32 = 0.6;
-/// Where the robot was held when it felt balanced, within a degree or two.
-const INITIAL_TRIM_DEG: f32 = 0.5;
+/// Where the controller's balance point settled on the floor.
+const INITIAL_TRIM_DEG: f32 = 4.3;
 
 fn parse<const N: usize>(words: &[&str]) -> Option<[f32; N]> {
     let values: Vec<f32> = words
@@ -145,6 +145,7 @@ fn main() -> anyhow::Result<()> {
             Some(end) if now >= end => {
                 session_end = None;
                 supervisor.disarm();
+                let _ = telemetry.try_send("# session over".into());
             }
             Some(_) if supervisor.state() == State::Disarmed => {
                 if now - disarmed_since >= REARM_DELAY {
